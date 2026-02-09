@@ -408,7 +408,7 @@ foreach clock [all_clocks] {
       set fmax [expr 1.0e3 / $min_period]
     }
     
-    write_metric_num "fmax__clk__corner:[$corner name]" $fmax
+    write_metric_num "timing__clock__fmax__corner:[$corner name]" $fmax
 }
 
 puts "%OL_END_REPORT"
