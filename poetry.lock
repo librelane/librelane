@@ -752,23 +752,6 @@ files = [
 test = ["coverage[toml] (>=7.2.5)", "mypy (>=1.2.0)", "pytest (>=7.3.0)", "pytest-mypy-plugins (>=1.10.1)"]
 
 [[package]]
-name = "magic_vlsi"
-version = "8.3.706"
-description = "A venerable VLSI layout tool"
-optional = true
-python-versions = ">=3.8"
-groups = ["main"]
-markers = "extra == \"tools\""
-files = []
-develop = false
-
-[package.source]
-type = "git"
-url = "https://github.com/rtimothyedwards/magic"
-reference = "8.3.706"
-resolved_reference = "1d42dfcdf6cd91df7a59198477324c2ca78ba439"
-
-[[package]]
 name = "markdown-it-py"
 version = "3.0.0"
 description = "Python port of markdown-it. Markdown parsing, done right!"
@@ -931,23 +914,6 @@ files = [
     {file = "mypy_extensions-1.0.0-py3-none-any.whl", hash = "sha256:4392f6c0eb8a5668a69e23d168ffa70f0be9ccfd32b5cc2d26a34ae5b844552d"},
     {file = "mypy_extensions-1.0.0.tar.gz", hash = "sha256:75dbf8955dc00442a438fc4d0666508a9a97b6bd41aa2f0ffe9d2f2725af0782"},
 ]
-
-[[package]]
-name = "netgen"
-version = "1.5.331"
-description = "General-purpose netlist management system"
-optional = true
-python-versions = ">=3.8"
-groups = ["main"]
-markers = "extra == \"tools\""
-files = []
-develop = false
-
-[package.source]
-type = "git"
-url = "https://github.com/rtimothyedwards/netgen"
-reference = "1.5.331"
-resolved_reference = "710033877b72d7a58180eb3bb42fd9a132b08d0f"
 
 [[package]]
 name = "packaging"
@@ -1952,9 +1918,9 @@ cffi = {version = ">=1.11", markers = "platform_python_implementation == \"PyPy\
 cffi = ["cffi (>=1.11)"]
 
 [extras]
-tools = ["klayout", "lln-openroad", "magic-vlsi", "netgen", "pyosys"]
+tools = ["klayout", "lln-openroad", "pyosys"]
 
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10"
-content-hash = "7950c88d8eba0ff2be9c8edd09fd56b0f13a892d1ad66f94dde357f7ed37b025"
+content-hash = "e98543897b564767c7c9536a76ebb05585bac3dfac1e861008e9a48b7df96558"
