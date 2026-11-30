@@ -33,5 +33,5 @@ read_current_sdc
 if { [info exists ::env(_CURRENT_SPEF_BY_CORNER)] } {
     set corner_name $::env(_CURRENT_CORNER_NAME)
     puts "Reading top-level design parasitics for the '$corner_name' corner at '$::env(_CURRENT_SPEF_BY_CORNER)'…"
-    log_cmd read_spef -corner $corner_name $::env(_CURRENT_SPEF_BY_CORNER)
+    log_cmd read_spefs $corner_name $::env(_CURRENT_SPEF_BY_CORNER)
 }

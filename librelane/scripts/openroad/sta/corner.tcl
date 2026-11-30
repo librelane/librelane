@@ -378,12 +378,15 @@ foreach clock [all_clocks] {
     if { [get_property $clock is_propagated] } {
         set is_virtual "yes"
     }
-    puts "Clock: [get_property $clock name]"
+    set clock_name [get_property $clock name]
+    set clock_period [get_property $clock period]
+    
+    puts "Clock: $clock_name"
     puts "Sources: $source_names"
     puts "Generated: $is_generated"
     puts "Virtual: $is_virtual"
     puts "Propagated: $is_propagated"
-    puts "Period: [get_property $clock period]"
+    puts "Period: $clock_period"
     puts "\n==========================================================================="
     puts "report_clock_properties"
     puts "============================================================================"
@@ -395,23 +398,16 @@ foreach clock [all_clocks] {
     puts "\n==========================================================================="
     puts "report_clock_min_period"
     puts "============================================================================"
-    report_clock_min_period -clocks [get_property $clock name]
+    report_clock_min_period -clocks $clock_name
 
-
-    set CLK_PERIOD [get_property $clock period]
-    set min_period [expr $CLK_PERIOD-$w_s]
+    set min_period [sta::find_clk_min_period $clock 0]
     if { $min_period == 0.0 } {
-      set min_period 0
-      set fmax_n "INF"
+      set fmax inf
     } else {
-      # max frequency in MHz
-      set fmax [expr 1.0e3 / $min_period]
-      if {$w_s <0} {
-	      set fmax [expr {$fmax * -1.0}]
-      }
+      set fmax [expr {1.0e-6 / $min_period}]
     }
-    
-    write_metric_num "timing__clock__fmax__corner:$corner_name" $fmax
+
+    write_metric_num "timing__clock__fmax__corner:${corner_name}__clock:${clock_name}" $fmax
 }
 
 puts "%OL_END_REPORT"
