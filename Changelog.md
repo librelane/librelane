@@ -124,6 +124,16 @@ Style Notes
 
   * Use `SYNTH_BUFFER_CELL` for port buffering.
 
+* `OpenROAD.STA*`
+
+  * Added new metric, `timing__clock__fmax`, calculated per-clock (and
+    per-corner for the Pre/Post PNR steps) using OpenSTA's
+    `sta::find_clk_min_period` procedure.
+  * Added new table to multi-corner STA steps, `frequencies.rpt`, that shows the
+    clock at each corner (as well as minimum and maximum) for every clock.
+  * Added workaround for an issue where `read_spef -corner` for a macro
+    deannotates top-level nets.
+
 * `OpenROAD.WriteLEF`
 
   * Added the step. Allows to write a LEF using OpenROAD.

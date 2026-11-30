@@ -992,7 +992,7 @@ class MultiCornerSTA(OpenSTAStep):
                 file=f,
                 width=160,
             )
-        file_console.print(table)
+            file_console.print(table)
 
         return {}, metric_updates_with_aggregates
 
