@@ -68,13 +68,6 @@ def cli(reader):
             )
             sys.exit(-1)
 
-        if target_iterm.getIoType() not in ["INPUT", "INOUT"]:
-            print(
-                f"[ERROR] Pin {target_info['target']} is an OUTPUT pin.",
-                file=sys.stderr,
-            )
-            sys.exit(-1)
-
         net = target_iterm.getNet()
         if net is None:
             print(
@@ -109,7 +102,8 @@ def cli(reader):
             x = reader.block.micronsToDbu(float(x))
             y = reader.block.micronsToDbu(float(y))
         else:
-            x, y = target.getLocation()
+            found, x, y = target_iterm.getAvgXY()
+            assert found
 
         eco_diode.setOrient("R0")
         eco_diode.setLocation(x, y)
