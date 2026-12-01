@@ -80,6 +80,12 @@ Style Notes
     of OpenROAD lacks `-python` support, and a wheel must be made available
     to LibreLane for those versions.
 
+* `Odb.InsertECODiodes`
+
+  * Allow diodes on macro outputs.
+
+  * Place diodes close to pins.
+
 * `Odb.Remove*Obstructions`
 
   * Do not delete a system created obstruction (isSystemReserved).
