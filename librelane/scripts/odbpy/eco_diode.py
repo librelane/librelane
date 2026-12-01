@@ -102,7 +102,8 @@ def cli(reader):
             x = reader.block.micronsToDbu(float(x))
             y = reader.block.micronsToDbu(float(y))
         else:
-            x, y = target.getLocation()
+            found, x, y = target_iterm.getAvgXY()
+            assert found
 
         eco_diode.setOrient("R0")
         eco_diode.setLocation(x, y)
