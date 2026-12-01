@@ -68,13 +68,6 @@ def cli(reader):
             )
             sys.exit(-1)
 
-        if target_iterm.getIoType() not in ["INPUT", "INOUT"]:
-            print(
-                f"[ERROR] Pin {target_info['target']} is an OUTPUT pin.",
-                file=sys.stderr,
-            )
-            sys.exit(-1)
-
         net = target_iterm.getNet()
         if net is None:
             print(
