@@ -51,6 +51,7 @@ from ..common import (
     aggregate_metrics,
     get_script_dir,
     mkdirp,
+    parse_metric_modifiers,
     process_list_file,
 )
 from ..common.serialize import json_loadp
@@ -874,32 +875,33 @@ class MultiCornerSTA(OpenSTAStep):
             else:
                 return f"[red]{count}"
 
-        def format_slack(slack: float | Decimal | None) -> str:
-            if slack is None:
+        def format_value(value: float | Decimal | None) -> str:
+            if value is None:
                 return "[gray]?"
-            if slack == float(inf):
+            if value == float(inf):
                 return "[gray]N/A"
-            slack = round(float(slack), 4)
-            formatted_slack = f"{slack:.4f}"
-            if slack < 0:
-                return f"[red]{formatted_slack}"
+            value = round(float(value), 4)
+            formatted_value = f"{value:.4f}"
+            if value < 0:
+                return f"[red]{formatted_value}"
             else:
-                return f"[green]{formatted_slack}"
+                return f"[green]{formatted_value}"
 
+        # Slack Table
         table = rich.table.Table()
         table.add_column("Corner/Group", width=20)
-        table.add_column("Hold Worst Slack")
-        table.add_column("Reg to Reg Paths")
+        table.add_column("Hold WS")
+        table.add_column("← Reg-to-Reg")
         table.add_column("Hold TNS")
-        table.add_column("Hold Vio Count")
-        table.add_column("of which reg to reg")
-        table.add_column("Setup Worst Slack")
-        table.add_column("Reg to Reg Paths")
+        table.add_column("Hold Vios")
+        table.add_column("← Reg-to-Reg")
+        table.add_column("Setup WS")
+        table.add_column("← Reg-to-Reg")
         table.add_column("Setup TNS")
-        table.add_column("Setup Vio Count")
-        table.add_column("of which reg to reg")
-        table.add_column("Max Cap Violations")
-        table.add_column("Max Slew Violations")
+        table.add_column("Setup Vios")
+        table.add_column("← Reg-to-Reg")
+        table.add_column("Max Cap Vios")
+        table.add_column("Max Slew Vios")
         for corner in ["Overall"] + self.config["STA_CORNERS"]:
             modifier = ""
             if corner != "Overall":
@@ -921,7 +923,7 @@ class MultiCornerSTA(OpenSTAStep):
                 "design__max_cap_violation__count",
                 "design__max_slew_violation__count",
             ]:
-                formatter = format_count if metric.endswith("count") else format_slack
+                formatter = format_count if metric.endswith("count") else format_value
                 row.append(
                     formatter(metric_updates_with_aggregates.get(f"{metric}{modifier}"))
                 )
@@ -931,6 +933,61 @@ class MultiCornerSTA(OpenSTAStep):
             console.print(table)
         with open(
             os.path.join(self.step_dir, "summary.rpt"), "w", encoding="utf8"
+        ) as f:
+            file_console = rich.console.Console(
+                file=f,
+                width=160,
+            )
+            file_console.print(table)
+
+        # fmax table
+        fmax_by_corner_by_clock: dict[str, dict[str, Decimal]] = {}
+        for metric, value in metric_updates_with_aggregates.items():
+            if not metric.startswith("timing__clock__fmax"):
+                continue
+            _, metric_modifiers = parse_metric_modifiers(metric)
+            if "clock" not in metric_modifiers:
+                continue
+            clock_name = metric_modifiers["clock"]
+            fmax_by_corner_by_clock.setdefault(clock_name, {})
+            if "corner" not in metric_modifiers:
+                fmax_by_corner_by_clock[clock_name]["Overall"] = value
+                continue
+            fmax_by_corner_by_clock[clock_name][metric_modifiers["corner"]] = value
+
+        table = rich.table.Table()
+        table.add_column("Corner/Clock Name", width=20)
+        for clock in fmax_by_corner_by_clock:
+            table.add_column(clock)
+
+        for corner in filter(lambda c: c in corners_used, self.config["STA_CORNERS"]):
+            table.add_row(
+                corner,
+                *tuple(
+                    format_value(clock[corner])
+                    for clock in fmax_by_corner_by_clock.values()
+                ),
+            )
+        table.add_row(
+            "Worst Corner",
+            *tuple(
+                format_value(min(clock.values()))
+                for clock in fmax_by_corner_by_clock.values()
+            ),
+        )
+        table.add_row(
+            "Best Corner",
+            *tuple(
+                format_value(max(clock.values()))
+                for clock in fmax_by_corner_by_clock.values()
+            ),
+        )
+
+        if not options.get_condensed_mode():
+            console.print("[black][bold]Possible Clock Frequencies[/black][/bold]")
+            console.print(table)
+        with open(
+            os.path.join(self.step_dir, "frequencies.rpt"), "w", encoding="utf8"
         ) as f:
             file_console = rich.console.Console(
                 file=f,

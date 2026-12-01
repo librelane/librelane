@@ -269,7 +269,7 @@ proc read_spefs {} {
     if { [info exists ::env(_CURRENT_SPEF_BY_CORNER)] } {
         set corner_name $::env(_CURRENT_CORNER_NAME)
         puts "Reading top-level design parasitics for the '$corner_name' corner at '$::env(_CURRENT_SPEF_BY_CORNER)'…"
-        log_cmd read_spef -corner $corner_name $::env(_CURRENT_SPEF_BY_CORNER)
+        log_cmd read_spef $::env(_CURRENT_SPEF_BY_CORNER)
     }
     if { [info exists ::env(_CURRENT_CORNER_SPEFS)] } {
         set corner_name $::env(_CURRENT_CORNER_NAME)
@@ -277,7 +277,7 @@ proc read_spefs {} {
             set instance_path [lshift spefs]
             foreach spef $spefs {
                 puts "Reading '$instance_path' parasitics for the '$corner_name' corner at '$spef'…"
-                log_cmd read_spef -corner $corner_name -path $instance_path $spef
+                log_cmd read_spef -path $instance_path $spef
             }
         }
     }
@@ -290,7 +290,7 @@ proc read_spefs {} {
                 if { "[get_property $cell ref_name]" eq "$module_name"} {
                     set instance_path [get_property $cell full_name]
                     puts "Reading '$instance_path' parasitics for the '$corner_name' corner at '$spef'…"
-                    log_cmd read_spef -corner $corner_name -path $instance_path $spef
+                    log_cmd read_spef -path $instance_path $spef
                 }
             }
         }
