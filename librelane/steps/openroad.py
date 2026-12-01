@@ -969,14 +969,14 @@ class MultiCornerSTA(OpenSTAStep):
                 ),
             )
         table.add_row(
-            "Min",
+            "Worst Corner",
             *tuple(
                 format_value(min(clock.values()))
                 for clock in fmax_by_corner_by_clock.values()
             ),
         )
         table.add_row(
-            "Max",
+            "Best Corner",
             *tuple(
                 format_value(max(clock.values()))
                 for clock in fmax_by_corner_by_clock.values()
@@ -984,6 +984,7 @@ class MultiCornerSTA(OpenSTAStep):
         )
 
         if not options.get_condensed_mode():
+            console.print("[black][bold]Possible Clock Frequencies[/black][/bold]")
             console.print(table)
         with open(
             os.path.join(self.step_dir, "frequencies.rpt"), "w", encoding="utf8"
