@@ -82,6 +82,8 @@ stdenv.mkDerivation (finalAttrs: {
 
   patches = [
     ./patches/openroad/fix_pad_connections.patch
+    ./patches/openroad/fix_antenna_mirroring.patch
+    ./patches/openroad/dpl_macro_footprints.patch
   ];
 
   cmakeFlags = (cmakeFlagsCommon false) ++ [
