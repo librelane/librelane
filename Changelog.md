@@ -126,9 +126,19 @@ Style Notes
 
   * Added `PDN_CORE_RING_CONNECT_TO_PAD_LAYERS` to restrict the layers for connecting to pads.
 
-* `OpenROAD.RepairDesign`
+* `OpenROAD.RepairDesign*`
 
   * Use `SYNTH_BUFFER_CELL` for port buffering.
+
+* `OpenROAD.RepairAntennasPostGRT`
+
+  * Added the step. Previously `OpenROAD.RepairAntennas`.
+
+* `OpenROAD.RepairAntennasPostDRT`
+
+  * Added the step.
+
+  * Deprecated `DRT_ANTENNA_REPAIR_JUMPER_ONLY` and `DRT_ANTENNA_REPAIR_DIODE_ONLY`.
 
 * `OpenROAD.STA*`
 

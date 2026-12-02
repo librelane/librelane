@@ -48,4 +48,6 @@ removed_variables: dict[str, str] = {
     "SYNLIG_DEFER": "Synlig replaced with Slang.",
     "VDD_PIN_VOLTAGE": "Information should be obtained from dotlib files.",
     "LIGHTER_DFF_MAP": "Lighter has been replaced with Yosys' built-in clock gate functionality.",
+    "DRT_ANTENNA_REPAIR_JUMPER_ONLY": "Removed since post-DRT antenna repair never supported jumper insertion.",
+    "DRT_ANTENNA_REPAIR_DIODE_ONLY": "Removed since post-DRT antenna repair never supported jumper insertion.",
 }
