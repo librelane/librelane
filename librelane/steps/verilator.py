@@ -164,19 +164,24 @@ class Lint(Step):
                     model_set.add(str_model)
                     model_list.append(str_model)
         defines = [
-            f"PDK_{self.config['PDK']}.replace('-','_')",
+            *(
+                self.config.get("LINTER_DEFINES")
+                or self.config.get("VERILOG_DEFINES")
+                or ()
+            ),
+            f"PDK_{self.config['PDK'].replace('-', '_')}",
             f"SCL_{self.config['STD_CELL_LIBRARY']}",
             "__librelane__",
             "__pnr__",
-        ] + (
-            [f"PAD_{self.config['PAD_CELL_LIBRARY']}"]
-            if "PAD_CELL_LIBRARY" in self.config
-            else []
-        )
-        if verilog_power_define := self.config.get("VERILOG_POWER_DEFINE"):
-            defines += [verilog_power_define]
-
-        defines += self.config["LINTER_DEFINES"] or self.config["VERILOG_DEFINES"] or []
+            *(
+                [f"PAD_{self.config['PAD_CELL_LIBRARY']}"]
+                * ("PAD_CELL_LIBRARY" in self.config)
+            ),
+            *(
+                [self.config["VERILOG_POWER_DEFINE"]]
+                * ("VERILOG_POWER_DEFINE" in self.config)
+            ),
+        ]
 
         if model_list:
             bb_path = self.toolbox.create_blackbox_model(
