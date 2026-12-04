@@ -103,7 +103,7 @@ class Lint(Step):
             "LINTER_DISABLE_WARNINGS_BLACKBOX",
             list[str] | None,
             "Warning codes that are passed to the linter to be disabled for all blackbox modules.",
-            default=["UNDRIVEN", "UNUSEDSIGNAL"],
+            default=["UNDRIVEN", "UNUSEDSIGNAL", "TIMESCALEMOD"],
         ),
         Variable(
             "LINTER_VLTS",
