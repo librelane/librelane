@@ -80,6 +80,12 @@ Style Notes
     of OpenROAD lacks `-python` support, and a wheel must be made available
     to LibreLane for those versions.
 
+* `Odb.CustomIOPlacement`
+
+  * Changed `IO_PIN_V_THICKNESS_MULT` and `IO_PIN_H_THICKNESS_MULT` to PDK
+    variables, so PDKs whose pin layers allow only fixed-width shapes (e.g.
+    ASAP7) can set them to 1. The default is still 2.
+
 * `Odb.InsertECODiodes`
 
   * Allow diodes on macro outputs.
@@ -125,6 +131,12 @@ Style Notes
 * `OpenROAD.GeneratePDN`
 
   * Added `PDN_CORE_RING_CONNECT_TO_PAD_LAYERS` to restrict the layers for connecting to pads.
+
+* `OpenROAD.IOPlacement`
+
+  * Changed `IO_PIN_V_THICKNESS_MULT` and `IO_PIN_H_THICKNESS_MULT` to PDK
+    variables, so PDKs whose pin layers allow only fixed-width shapes (e.g.
+    ASAP7) can set them to 1. The default is still 2.
 
 * `OpenROAD.RepairDesign`
 
