@@ -125,11 +125,11 @@ def test_some_of():
     assert some_of(Optional[int]) is int, (
         "some_of failed to extract type from option type"
     )
-    assert some_of(Optional[dict | list]) is Union[dict, list], (
+    assert some_of(Optional[dict | list]) == Union[dict, list], (
         "some of failed to properly handle optional union"
     )
 
-    assert some_of(Union[dict, list, None]) is Union[dict, list], (
+    assert some_of(Union[dict, list, None]) == Union[dict, list], (
         "some of failed to properly handle flattened optional union"
     )
     assert some_of(int | None) is int, (

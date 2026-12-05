@@ -79,7 +79,7 @@ class TclUtils:
         * Otherwise, the value is passed to ``str()``.
         """
         if not isinstance(value, type) and is_dataclass(value):
-            return TclUtils.value_to_tcl(asdict(value))
+            return TclUtils.value_to_tcl(asdict(value))  # type: ignore
         elif isinstance(value, Mapping):
             result = []
             for v_key, v_value in value.items():
