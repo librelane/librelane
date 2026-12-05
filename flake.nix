@@ -5,7 +5,7 @@
   description = "open-source infrastructure for implementing chip design flows";
 
   inputs = {
-    nix-eda.url = "github:fossi-foundation/nix-eda/7.21.0";
+    nix-eda.url = "github:fossi-foundation/nix-eda/8.0.0";
     devshell.url = "github:numtide/devshell";
     flake-compat = {
       url = "github:NixOS/flake-compat";
@@ -51,14 +51,11 @@
               callPythonPackage = lib.callPackageWith (pkgs' // pypkgs');
             in
             {
-              httpcore2 = callPythonPackage ./nix/httpcore2.nix { };
-              httpx2 = callPythonPackage ./nix/httpx2.nix { };
               ciel = callPythonPackage ./nix/ciel.nix { };
               libparse = callPythonPackage ./nix/libparse.nix { };
               minitcl = callPythonPackage ./nix/minitcl.nix { };
               sphinx-tippy = callPythonPackage ./nix/sphinx-tippy.nix { };
               sphinx-subfigure = callPythonPackage ./nix/sphinx-subfigure.nix { };
-              py-mon = callPythonPackage ./nix/py-mon.nix { };
 
               # ---
               librelane = callPythonPackage ./default.nix {
@@ -74,7 +71,7 @@
             {
               librelane-shell = callPackage ./nix/create-shell.nix { };
             }
-            // lib.optionalAttrs pkgs.stdenv.isLinux {
+            // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
               librelane-docker = callPackage ./nix/docker.nix {
                 createDockerImage = nix-eda.createDockerImage;
                 librelane = pkgs'.python3.pkgs.librelane;
@@ -115,7 +112,7 @@
           inherit (pkgs.python3.pkgs) librelane;
           default = pkgs.python3.pkgs.librelane;
         }
-        // lib.optionalAttrs pkgs.stdenv.isLinux {
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           inherit (pkgs) librelane-docker;
         }
       );

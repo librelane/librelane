@@ -53,7 +53,7 @@ class Tool:
 
 
 Tool("opensta", "The-OpenROAD-Project", "OpenSTA")
-Tool("openroad", "The-OpenROAD-Project", "OpenROAD")
+Tool("openroad", "librelane", "OpenROAD")
 Tool("openroad-abc", "The-OpenROAD-Project", "abc")
 Tool("yosys", "YosysHQ", "yosys")
 Tool("netgen", "RTimothyEdwards", "netgen")

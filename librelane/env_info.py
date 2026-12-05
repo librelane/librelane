@@ -204,8 +204,8 @@ class OSInfo(StringRepresentable):
     distro_version = "UNKNOWN"  # type: str
     python_version = ""  # type: str
     python_path = []  # type: List[str]
-    container_info = None  # type: Union[ContainerInfo, str]
-    nix_info = None  # type: Union[NixInfo, str]
+    container_info = ""  # type: Union[ContainerInfo, str]
+    nix_info = ""  # type: Union[NixInfo, str]
 
     def __init__(self):
         self.kernel = platform.system()

@@ -50,7 +50,7 @@ class GenericDictEncoder(json.JSONEncoder):
         elif isinstance(o, (os.PathLike, UserString)):
             return str(o)
         elif not isinstance(o, type) and dataclasses.is_dataclass(o):
-            return dataclasses.asdict(o)
+            return dataclasses.asdict(o)  # type: ignore
         elif isinstance(o, Enum):
             return o.name
         elif isinstance(o, Decimal):
