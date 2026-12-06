@@ -33,6 +33,7 @@ from ..common import Toolbox, get_librelane_root, mkdirp
 from ..common.cli import formatter_settings
 from ..flows import cloup_flow_opts
 from ..logging import err, info, warn
+from ..state import State
 from .step import Step, StepError, StepException
 
 
@@ -40,7 +41,7 @@ def load_step_from_inputs(
     ctx: Context,
     id: str | None,
     config: str,
-    state_in: str,
+    state_in: str | None = None,
     pdk_root: str | None = None,
 ) -> Step:
     Target = Step
@@ -56,7 +57,7 @@ def load_step_from_inputs(
 
     return Target.load(
         config=config,
-        state_in=state_in,
+        state_in=state_in or State(),
         pdk_root=pdk_root,
     )
 
