@@ -31,8 +31,18 @@ def cli(ctx, step_or_flow):
     elif TargetStep := Step.factory.get(step_or_flow):
         TargetStep.display_help()
     else:
-        console.log(f"Unknown Flow or Step '{step_or_flow}'.")
-        ctx.exit(-1)
+        # HACK: We can't make the flow factory case-insensitive until LibreLane
+        #       4.0.0. We just do the case-insensitive resolution here similar
+        #       to --flow in the main CLI until then.
+        found = None
+        for flow in Flow.factory.list():
+            if flow.lower() == step_or_flow.lower():
+                found = Flow.factory.get(flow)
+        if found is not None:
+            found.display_help()
+        else:
+            console.log(f"Unknown Flow or Step '{step_or_flow}'.")
+            ctx.exit(-1)
 
 
 if __name__ == "__main__":

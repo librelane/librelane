@@ -11,7 +11,7 @@
   sha256 ? "sha256-QdeH1noxqaFZ12sV+A+XntLzVzqIR9/B5h4uZUiEGE0=",
 }:
 buildPythonPackage {
-  pname = "libparse";
+  pname = "lln-libparse";
   inherit version;
 
   pyproject = true;

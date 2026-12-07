@@ -81,7 +81,7 @@ You'll need the following:
 
 ### Nix (Recommended)
 
-Works for macOS and Linux (x86-64 and aarch64). Recommended, as it is more
+Works for macOS (arm64) and Linux (x86-64 and aarch64). Recommended, as it is more
 integrated with your filesystem and overall has less upload and download deltas.
 
 See

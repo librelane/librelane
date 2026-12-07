@@ -4,7 +4,5 @@
 # In theory, the idea is that fixing the relevant tests can be done in batches
 # instead of having to deal with the complicated submodule PR flow.
 
-odb.applydeftemplate/002-bad_def # fails randomly on Nix/aarch64-darwin
-
-# not sure if valid or not
-openroad.stapostpnr/005-assert-annotation
+# example:
+# odb.applydeftemplate/002-bad_def # fails randomly on Nix/aarch64-darwin

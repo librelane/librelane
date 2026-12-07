@@ -2,9 +2,10 @@
 
 ```{note}
 Earlier versions of macOS may work, but they are not officially supported.
+```
 
-The first version of LibreLane in 2027 will drop support for Intel-based Macs as
-[NixOS will no longer support the platform](https://nixos.org/blog/announcements/2026/nixos-2605/#deprecation-of-x86_64-darwin).
+Starting LibreLane 3.1, we only provide native macOS binaries for Apple Silicon
+(arm64) Macs.
 
 If you would like to continue using new versions of LibreLane on your
 Intel-based Mac, you have two options:
@@ -12,11 +13,10 @@ Intel-based Mac, you have two options:
   [lima](https://lima-vm.io)) and following
   [Linux installation instructions](./installation_linux.md)
 * Using Docker as per {doc}`/installation/docker_installation/index`
-```
 
 * **Minimum Requirements**
     * macOS 15 (Sequoia)
-    * 4th Gen Intel® Core CPU or later
+    * Apple M1 or later
     * 8 GiB of RAM
     
 * **Recommended**

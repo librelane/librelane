@@ -123,7 +123,10 @@ let
 
     # Make PATH available to LibreLane subprocesses
     makeWrapperArgs = [
-      "--prefix PATH : ${self.computed_PATH}"
+      "--prefix"
+      "PATH"
+      ":"
+      "${self.computed_PATH}"
     ];
 
     meta = {
