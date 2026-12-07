@@ -64,6 +64,7 @@ io_layer_variables = [
         Decimal,
         "A multiplier for vertical pin thickness. Base thickness is the pins layer min width.",
         default=2,
+        pdk=True,
         deprecated_names=["FP_IO_VTHICKNESS_MULT"],
     ),
     Variable(
@@ -71,6 +72,7 @@ io_layer_variables = [
         Decimal,
         "A multiplier for horizontal pin thickness. Base thickness is the pins layer min width.",
         default=2,
+        pdk=True,
         deprecated_names=["FP_IO_HTHICKNESS_MULT"],
     ),
     Variable(
