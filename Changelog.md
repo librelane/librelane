@@ -162,6 +162,10 @@ Style Notes
 
   * Deprecated `LINTER_VLT`. Replaced by `LINTER_VLTS`.
 
+  * Added `TIMESCALEMOD` to the default value of
+    `LINTER_DISABLE_WARNINGS_BLACKBOX`, as the generated blackbox models for
+    cells have no timescale and would trigger it whenever the design does.
+
 * `Yosys.*`
 
   *  scripts will now first try to use the current Python environment
