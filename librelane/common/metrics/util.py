@@ -105,7 +105,9 @@ def aggregate_metrics(
         metric_name_so_far = metric_name
         for modifier in modifier_names:
             start, aggregation_fn = entry
-            current = aggregated.get(metric_name_so_far) or start
+            current = aggregated.get(metric_name_so_far, start)
+            if current is None:
+                current = start
             aggregated[metric_name_so_far] = aggregation_fn([current, value])
             metric_name_so_far += f"__{modifier}:{modifiers[modifier]}"
 
