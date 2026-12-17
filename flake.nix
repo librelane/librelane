@@ -5,7 +5,7 @@
   description = "open-source infrastructure for implementing chip design flows";
 
   inputs = {
-    nix-eda.url = "github:fossi-foundation/nix-eda/8.0.0";
+    nix-eda.url = "github:fossi-foundation/nix-eda/8.2.0";
     devshell.url = "github:numtide/devshell";
     flake-compat = {
       url = "github:NixOS/flake-compat";

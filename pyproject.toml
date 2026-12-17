@@ -31,8 +31,8 @@ tools = [
   "pyosys==0.70.*",
   "klayout>=0.30.12,<0.32.0",
   "lln-openroad==26.4.*",
-#   "magic-vlsi @ git+https://github.com/rtimothyedwards/magic@8.3.706",
-#   "netgen @ git+https://github.com/rtimothyedwards/netgen@1.5.331"
+  "lln-magic-vlsi==8.3.706",
+  "lln-netgen==1.5.336"
 ]
 
 [project.urls]

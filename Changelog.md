@@ -213,14 +213,14 @@ Style Notes
 ## Tool Updates
 
 * Added minitcl at `9.1.0`
-* Updated nix-eda to `8.0.0`
+* Updated nix-eda to `8.2.0`
   * Added kepler-formal at `1cf86ef` (2026-11-03)
   * Updated NixOS to 26.11
   * Updated Magic to `8.3.706`
-  * Updated Netgen to `1.5.333`
-  * Updated Yosys to `0.71`
-    * Updated yosys-eqy `0.71`
-    * Updated yosys-sby `0.71`
+  * Updated Netgen to `1.5.336`
+  * Updated Yosys to `0.72`
+    * Updated yosys-eqy `0.72`
+    * Updated yosys-sby `0.72`
     * Removed yosys-slang (now vendored by Yosys)
     * Removed yosys-lighter (no longer required by LibreLane)
   * Updated Verilator to `5.054`
