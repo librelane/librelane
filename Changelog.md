@@ -94,11 +94,13 @@ Style Notes
 
 * `Odb.Remove*Obstructions`
 
-  * Do not delete a system created obstruction (isSystemReserved).
+  * Scripts no longer attempt to delete system-created obstructions
+    (i.e. those that return true in `isSystemReserved`).
 
 * `Odb.SetPowerConnections`
 
-  * Consider busses in power/ground ports. Before, i.e., `VCCD_PAD[0]` and `VCCD_PAD[1]` would be shorted to `VCCD_PAD`.
+  * Scripts now properly handle buses in power/ground ports. For example,
+    before, `VCCD_PAD[0]` and `VCCD_PAD[1]` would be shorted to `VCCD_PAD`.
 
 * `OpenROAD.*`
 
@@ -211,6 +213,7 @@ Style Notes
 
 * New flow, `Basic`, that only requires a PIP installation of LibreLane with
   the `tools` optional group, i.e., `python3 -m pip install 'librelane[tools]'`.
+  
   * Not supported: Verilator-based steps and KLayout steps requiring Ruby
     interpreter support, such as `KLayout.DRC`.
 
@@ -244,10 +247,8 @@ Style Notes
     info.
   * Replaced `httpx` with `httpx2`.
   * New `tools` group added to PIP dependencies: an optional group that includes
-    `pyosys`, `klayout`, `lln-openroad`, `magic`, and `netgen`. Can be installed
-    using `librelane[tools]`.
-    * Requires a modern C++ compiler on Linux and Xcode Command Line Tools on
-      macOS.
+    `pyosys`, `klayout`, `lln-openroad`, `lln-magic-vlsi`, and `lln-netgen`. Can
+    be installed using `librelane[tools]`.
 
 ## Misc. Enhancements/Bugfixes
 
