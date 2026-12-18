@@ -42,16 +42,16 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796234340,
-        "narHash": "sha256-aQQ1+iuk7FgWGTMvp5sYyxMGkvjKoKoIYlu8emcnLSo=",
+        "lastModified": 1797568370,
+        "narHash": "sha256-tnSeYseHkfcQcHu94uaMpRbGAMuooOh/DBNmUk2FzBQ=",
         "owner": "fossi-foundation",
         "repo": "nix-eda",
-        "rev": "c5fbb79555008ea7d14fd34c0dcc8d48d5a8a239",
+        "rev": "77f811cc35f4881af66246f75b3a1b2cdbbb08ea",
         "type": "github"
       },
       "original": {
         "owner": "fossi-foundation",
-        "ref": "8.0.0",
+        "ref": "8.2.1",
         "repo": "nix-eda",
         "type": "github"
       }

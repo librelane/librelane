@@ -134,9 +134,9 @@ jobs:
     needs: [lint, prepare]
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"] # , "3.14"] # lxml, klayout still not built
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
       fail-fast: false
-    name: Build and Unit Test (Python ${{ matrix.python-version }})
+    name: Build and Test Basic Flow - Python ${{ matrix.python-version }}
     steps:
       - name: Check out repo
         uses: actions/checkout@v7
@@ -151,6 +151,16 @@ jobs:
           ./venv/bin/coverage run -m pytest -n auto
           ./venv/bin/coverage report
           ./venv/bin/coverage html
+      - name: Cache sky130 PDK
+        uses: actions/cache@v6
+        with:
+          path: ./.ciel-sky130
+          key: cache-sky130-pdk-${{ needs.prepare.outputs.sky130_hash }}
+          enableCrossOsArchive: true
+      - name: Smoke-Test Basic Flow
+        run: |
+          python3 -m pip install -e '.[tools]'
+          python3 -m librelane --manual-pdk --pdk-root ./.ciel-sky130 --flow Basic --smoke-test
   build-linux-x86_64:
     needs: [lint, prepare]
     runs-on: ubuntu-24.04

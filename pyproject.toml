@@ -28,11 +28,11 @@ dependencies = [
 
 [project.optional-dependencies]
 tools = [
-  "pyosys==0.70.*",
+  "pyosys==0.72.*",
   "klayout>=0.30.12,<0.32.0",
   "lln-openroad==26.4.*",
-#   "magic-vlsi @ git+https://github.com/rtimothyedwards/magic@8.3.706",
-#   "netgen @ git+https://github.com/rtimothyedwards/netgen@1.5.331"
+  "lln-magic-vlsi==8.3.706",
+  "lln-netgen==1.5.336"
 ]
 
 [project.urls]
@@ -44,7 +44,7 @@ documentation = "https://librelane.readthedocs.io"
 [dependency-groups]
 lint = [
     "ruff",
-    "mypy>=2.3.0,<2.4.0",
+    "mypy>=2.5.0,<2.6.0",
     "lxml-stubs",
     "types-urllib3",
     "types-typed-ast",
@@ -120,6 +120,10 @@ markers = [
     "step_impl_test: tests for specific step implementations (requires recursive git clone + more time)",
 ]
 norecursedirs = ["test/designs"]
+
+[tool.mypy]
+python_version = "3.10"
+exclude = "venv|build|odbpy|scripts/klayout|scripts/pyosys|docs|designs|setup.py|test|sandbox"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3"]
