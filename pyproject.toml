@@ -121,6 +121,10 @@ markers = [
 ]
 norecursedirs = ["test/designs"]
 
+[tool.mypy]
+python_version = "3.10"
+exclude = "venv|build|odbpy|scripts/klayout|scripts/pyosys|docs|designs|setup.py|test|sandbox"
+
 [build-system]
 requires = ["poetry-core>=2.0.0,<3"]
 build-backend = "poetry.core.masonry.api"
