@@ -271,16 +271,9 @@ jobs:
         os:
           [
             {
-              name: "macOS 15 (Intel)",
+              name: "macOS 26",
               family: "darwin",
-              runner: "macos-15",
-              arch: "x86_64",
-              nix: "x86_64-darwin",
-            },
-            {
-              name: "macOS 15",
-              family: "darwin",
-              runner: "macos-15",
+              runner: "macos-26",
               arch: "aarch64",
               nix: "aarch64-darwin",
             },

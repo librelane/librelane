@@ -3,6 +3,7 @@
 {
   lib,
   buildPythonPackage,
+  pythonRelaxDepsHook,
   poetry-core,
   fetchPypi,
   httpx2,
@@ -27,7 +28,9 @@ buildPythonPackage {
     inherit version;
     inherit sha256;
   };
-  
+
+  nativeBuildInputs = [ pythonRelaxDepsHook ];
+
   buildInputs = [
     zstd
   ];
@@ -42,4 +45,5 @@ buildPythonPackage {
   ];
 
   pythonImportsCheck = [ "ciel" ];
+  pythonRelaxDeps = [ "click" ];
 }

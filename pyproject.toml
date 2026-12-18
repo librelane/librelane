@@ -1,6 +1,6 @@
 [project]
 name = "librelane"
-version = "3.1.0.dev8"
+version = "3.1.0rc1"
 description = "An infrastructure for implementing chip design flows"
 maintainers = [
     {name = "Mohamed Gaber", email = "donn@fossi-foundation.org"},
@@ -10,7 +10,7 @@ readme = "Readme.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = [
-  "click>=8,<8.4",
+  "click>=8,<8.6",
   "cloup>=3.0.5,<4",
   "pyyaml>=5,<7",
   "rich>=12,<16",
@@ -21,7 +21,7 @@ dependencies = [
   "psutil>=5.9.0",
   "httpx2>=2,<3",
   "rapidfuzz>=3.9.0,<4",
-  "yamlcore>=0.0.2,<0.1.0",
+  "yamlcore>=0.1.1,<0.2.0",
   "semver>=3.0.2,<4",
   "minitcl==9.1.*"
 ]
@@ -44,7 +44,7 @@ documentation = "https://librelane.readthedocs.io"
 [dependency-groups]
 lint = [
     "ruff",
-    "mypy>=1.18.2,<2",
+    "mypy>=2.3.0,<2.4.0",
     "lxml-stubs",
     "types-urllib3",
     "types-typed-ast",

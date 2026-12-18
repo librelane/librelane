@@ -80,6 +80,12 @@ Style Notes
     of OpenROAD lacks `-python` support, and a wheel must be made available
     to LibreLane for those versions.
 
+* `Odb.CustomIOPlacement`
+
+  * Changed `IO_PIN_V_THICKNESS_MULT` and `IO_PIN_H_THICKNESS_MULT` to PDK
+    variables, so PDKs whose pin layers allow only fixed-width shapes (e.g.
+    ASAP7) can set them to 1. The default is still 2.
+
 * `Odb.InsertECODiodes`
 
   * Allow diodes on macro outputs.
@@ -125,6 +131,12 @@ Style Notes
 * `OpenROAD.GeneratePDN`
 
   * Added `PDN_CORE_RING_CONNECT_TO_PAD_LAYERS` to restrict the layers for connecting to pads.
+
+* `OpenROAD.IOPlacement`
+
+  * Changed `IO_PIN_V_THICKNESS_MULT` and `IO_PIN_H_THICKNESS_MULT` to PDK
+    variables, so PDKs whose pin layers allow only fixed-width shapes (e.g.
+    ASAP7) can set them to 1. The default is still 2.
 
 * `OpenROAD.RepairDesign*`
 
@@ -211,26 +223,26 @@ Style Notes
 ## Tool Updates
 
 * Added minitcl at `9.1.0`
-* Updated nix-eda to `7.19.0`
+* Updated nix-eda to `8.0.0`
   * Added kepler-formal at `1cf86ef` (2026-11-03)
-  * Updated NixOS to 26.05
+  * Updated NixOS to 26.11
   * Updated Magic to `8.3.706`
-  * Updated Netgen to `1.5.331`
-  * Updated Yosys to `0.70`
-    * Updated yosys-eqy `0.70`
-    * Updated yosys-sby `0.70`
+  * Updated Netgen to `1.5.333`
+  * Updated Yosys to `0.71`
+    * Updated yosys-eqy `0.71`
+    * Updated yosys-sby `0.71`
     * Removed yosys-slang (now vendored by Yosys)
     * Removed yosys-lighter (no longer required by LibreLane)
   * Updated Verilator to `5.054`
   * Updated IcarusVerilog to `13.0` (matching nixpkgs)
-  * Updated KLayout to `0.30.13`
+  * Updated KLayout to `0.30.14`
   * Updated GHDL to `6.0.0`
     * Drops support for Intel Macs
 * Updated libparse to `0.70.0`
 * Updated Ciel to `3.3.0`
   * Ciel's derivation is now inside LibreLane's Nix files proper, and the flake
     input has been removed.
-* Updated OpenROAD to `26Q4`
+* Updated OpenROAD to version `26.4.post5` [of the LibreLane fork](https://github.com/librelane/OpenROAD)
   * Updated OpenSTA to `e913e15` (2026-09-26)
 * Python dependencies
   * `tkinter` is no longer required.
