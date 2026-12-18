@@ -552,6 +552,12 @@ class SynthesisCommon(VerilogStep):
             default=False,
         ),
         Variable(
+            "SYNTH_ABC_USE_MFS",
+            bool,
+            "Toggles use of the mfs command, which attempts to optimize the network in strategies other than AREA 3 or DELAY 4. Has no effect if either SYNTH_ABC_NEW is true or SYNTH_ABC_STRATEGY_SCRIPT is set.",
+            default=True,
+        ),
+        Variable(
             "SYNTH_ABC_USE_MFS3",
             bool,
             "Experimental: attempts a SAT-based remapping in all area and delay strategies before 'retime', which may improve PPA results. Has no effect if either SYNTH_ABC_NEW is true or SYNTH_ABC_STRATEGY_SCRIPT is set.",

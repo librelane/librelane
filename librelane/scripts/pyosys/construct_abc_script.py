@@ -52,8 +52,8 @@ class ABCScriptCreator:
         self.area_mfs3 = ""
         self.delay_mfs3 = ""
         if config["SYNTH_ABC_USE_MFS3"]:
-            self.area_mfs3 = "mfs3 -aemvz -I 4 -O 2"
-            self.delay_mfs3 = "mfs3 -emvz -I 4 -O 2"
+            self.area_mfs3 = "mfsmap -aemvz -I 4 -O 2"
+            self.delay_mfs3 = "mfsmap -emvz -I 4 -O 2"
 
         self.map_old_area = "map -p -a -B 0.2 -A 0.9 -M 0"
         self.map_old_dly = "map -p -B 0.2 -A 0.9 -M 0"
@@ -117,7 +117,8 @@ class ABCScriptCreator:
             print("dnsize -c", file=f)
         else:
             print("fx", file=f)
-            print("mfs", file=f)
+            if self.config["SYNTH_ABC_USE_MFS"]:
+                print("mfs", file=f)
             print("strash", file=f)
             print(self.rf, file=f)
 

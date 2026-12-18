@@ -1643,37 +1643,31 @@ windows-terminal = ["colorama (>=0.4.6)"]
 
 [[package]]
 name = "pyosys"
-version = "0.70"
+version = "0.72"
 description = "Python access to libyosys"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "extra == \"tools\""
 files = [
-    {file = "pyosys-0.70-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:603820acce3b2b0e3fe71cd357c8f910abb488707566d206b1a023ec7c811dee"},
-    {file = "pyosys-0.70-cp310-cp310-macosx_11_0_x86_64.whl", hash = "sha256:a90861d5985c586b401f841d9cf29429fc70cfaede65ba848ac2d4432df42639"},
-    {file = "pyosys-0.70-cp310-cp310-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:743beaa799f1574688bd8d36467798fc7daf48ad215a07707835a7224c0e934f"},
-    {file = "pyosys-0.70-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9011e9eb8ae89f03afff9a59dc5046e7d322997d3b919e04b0ef8a305fd040bc"},
-    {file = "pyosys-0.70-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:47fc45f81e4912178daedfbf438e9ce128cf4428e50a1d77ae39d8698996839e"},
-    {file = "pyosys-0.70-cp311-cp311-macosx_11_0_x86_64.whl", hash = "sha256:71f001a32a48d4f9994ffa6a52208c0a6f5345458a3325c90f5e0a0817b8ffd7"},
-    {file = "pyosys-0.70-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:2baa3d256fa1f8a103103dc3bcf083f2564c2001c550e900bc771c9bcd9328d0"},
-    {file = "pyosys-0.70-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b562ff8435c71871c4d12f4ed80ca24f0f4a59c6beaab8fbe20efe4c84006f78"},
-    {file = "pyosys-0.70-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:6914c966fbb653ecaafd2b9b0a7e8c34f0b0b6b07c4b8c889fc9ebee404d0714"},
-    {file = "pyosys-0.70-cp312-cp312-macosx_11_0_x86_64.whl", hash = "sha256:c6a44f4c5dc1af76b819fd9c7bd1751a12b1f5f824040379378c5214052e94be"},
-    {file = "pyosys-0.70-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:2f29d3c38bdd5656847f286cd8c1f0aa459edd94e75d98aa404d1898bce59875"},
-    {file = "pyosys-0.70-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:cbc53ab06994646e1cf06a478a53be061b0626c85166f88f6254e7d2539156ec"},
-    {file = "pyosys-0.70-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:d6de7c19a94612e2a53dafee7e89c83159b949993e21305d0448c7db9caac739"},
-    {file = "pyosys-0.70-cp313-cp313-macosx_11_0_x86_64.whl", hash = "sha256:38d4cbfdc75c0e506e14858d9de4944a9453119e8fbd73490e99d5f1e8831cda"},
-    {file = "pyosys-0.70-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:79c543b5a9deb1ff2bb14bc98bb6f66802cfdd8cdc2edd5d4b31363af3ecab19"},
-    {file = "pyosys-0.70-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b9f2be9dbb508d41a94072fbcc79c2a94afcf01183b06a6ac39a8d58d96b0781"},
-    {file = "pyosys-0.70-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:9f62e3a2ca72e6f91f42d65e0db29198945811da302368a025b093d8654fb53c"},
-    {file = "pyosys-0.70-cp314-cp314-macosx_11_0_x86_64.whl", hash = "sha256:90e1652d71f89fdcfa1cde18a9c517104287f7e962e194ca0ea965fad24a4994"},
-    {file = "pyosys-0.70-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ceca189601df14cf647c2e59915340dfa3492d91d70fe8f7810d09cbc1c38bdf"},
-    {file = "pyosys-0.70-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ad7ff719e5b1ece0e9e8697fe12f58d59a5af85f115742c702edaa1e7255aacb"},
-    {file = "pyosys-0.70-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:f5dfd814146037d58efb5885e89ccdc8d59bd723562ec40e4fd8fc05c436669c"},
-    {file = "pyosys-0.70-cp314-cp314t-macosx_11_0_x86_64.whl", hash = "sha256:3df8fe46cf0233d579f581889b0eceec6101a8f5b088c5acbb892dade516edf7"},
-    {file = "pyosys-0.70-cp314-cp314t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:7f8f4d97b166fa8c796509748849617fb4b7d78fd4872d746464440991b451e6"},
-    {file = "pyosys-0.70-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:85eecfd6b0439e97c631d12fc205b02e53dded53dae11bf522fa8a3c683c18f1"},
+    {file = "pyosys-0.72-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:79a1acbb2c646e53889a08f1f0a00b17846bfc9e674add8f2f20ef3ac2cbffbd"},
+    {file = "pyosys-0.72-cp310-cp310-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6c49bc2046a67fdd85f504fd6f1e069c94d524a617ccdb63b8c0b829b57efc7e"},
+    {file = "pyosys-0.72-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:fdce978588c1ca7a2f915577551ebc97dbfccbb90eda9aae4e6b73d7eaada9cd"},
+    {file = "pyosys-0.72-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:6eb6a56757ec47a434e1f85a53195995d030dfff9d7959d0b085002e63548377"},
+    {file = "pyosys-0.72-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6b42ec1ac9362f48a4fff85b77c26ec9a198e77d4849468128a6cbafd4debe1a"},
+    {file = "pyosys-0.72-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4172e511611c5897835be3fdae310d6130add32bdb85120fae5e728f906be8f9"},
+    {file = "pyosys-0.72-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:fb36807b4c7540d14b1f262c7e881d8b46fdb82309b241655a6a1201a7c80d38"},
+    {file = "pyosys-0.72-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ed3f398a095228af78a78c37ce3f722748365fdb4df2fede5562bf50c33088c1"},
+    {file = "pyosys-0.72-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:82fb15b668e82c8bf11f270c92ffee4e964d427d5ef83000ac99797723ae076d"},
+    {file = "pyosys-0.72-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:7d07a464d82adcfbb0705d8d2443ec39cb8f17ab17a88ea65e041e6cea689e45"},
+    {file = "pyosys-0.72-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:94e64cf45af9362d7727a8c9e0ac3ae8ea78e8f0ad69458432e548f6524f1d39"},
+    {file = "pyosys-0.72-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:67dc96bc0db93230bdb8e723f7edf81d298643ea7fc8843c5c752200934f5934"},
+    {file = "pyosys-0.72-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:8291c05b84de94c78724b2a58f502c43a5aceef33e9d5c82b3811a5e8869d086"},
+    {file = "pyosys-0.72-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:5dfc2b657a7186993a7c5e9591987a5c64d75970ca74283ca97eaf66b91e32c4"},
+    {file = "pyosys-0.72-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5d425da235401c4d7c3418e6881dbb75e525114733029576b8267e0d4f7f227d"},
+    {file = "pyosys-0.72-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:30f0702e41d802d377b0499be44bbf03090776df64f606bda3f7dbf8e6a6d406"},
+    {file = "pyosys-0.72-cp314-cp314t-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:551da693d7c4831cddef5137bd80ad4a9e09b378e509dafd654ebb5d4a04d474"},
+    {file = "pyosys-0.72-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b49302d2a79c0469b71fa0582b2d2bd773c93cd9e9ed2608c3758c470bfa667e"},
 ]
 
 [[package]]
@@ -2714,4 +2708,4 @@ tools = ["klayout", "lln-magic-vlsi", "lln-netgen", "lln-openroad", "pyosys"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10"
-content-hash = "e056b264c4238775f32f27738308ca4b557f612cee0384d1e0a298def60045d8"
+content-hash = "53f0af1c9e9efb31f1deeadf262dba39d2dcf6740ef66d426b4fb02ceb4579e1"

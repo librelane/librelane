@@ -28,7 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 tools = [
-  "pyosys==0.70.*",
+  "pyosys==0.72.*",
   "klayout>=0.30.12,<0.32.0",
   "lln-openroad==26.4.*",
   "lln-magic-vlsi==8.3.706",

@@ -358,6 +358,9 @@ def synthesize(
         )
         exit(1)
 
+    if config["SYNTH_ABC_NEW"]:
+        d.run_pass("scratchpad", "-set", "abc9.locations", "1")
+
     d.run_pass(
         "hierarchy",
         "-check",
