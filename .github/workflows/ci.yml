@@ -136,7 +136,7 @@ jobs:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
       fail-fast: false
-    name: Build Python, Test Basic Flow - Python (${{ matrix.python-version }}))
+    name: Build and Test Basic Flow - Python ${{ matrix.python-version }}
     steps:
       - name: Check out repo
         uses: actions/checkout@v7
