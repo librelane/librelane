@@ -25,6 +25,18 @@ Style Notes
 
 -->
 
+# 3.0.19
+
+## Misc. Enhancements/Bugfixes
+
+* Fixed a bug where metric aggregation may produce unexpected values when
+  processing falsey values (thanks, [@arcadia-1](https://github.com/arcadia-1)!)
+  
+## Documentation
+
+* Update documentation for `PAD_{SOUTH,EAST,NORTH,WEST}` to indicate the
+  directions (thanks, [@smunaut](https://github.com/smunaut)!)
+
 # 3.0.18
 
 ## Steps
