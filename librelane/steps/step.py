@@ -1355,7 +1355,9 @@ class Step(ABC):
         for processor in output_processors:
             result[processor.key] = processor.result()
 
-        assert isinstance(returncode, int), f"unexpected value from process.wait(): {returncode}"
+        assert isinstance(returncode, int), (
+            f"unexpected value from process.wait(): {returncode}"
+        )
 
         if check and returncode != 0:
             if returncode > 0:
