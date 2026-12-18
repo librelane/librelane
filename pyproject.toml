@@ -44,7 +44,7 @@ documentation = "https://librelane.readthedocs.io"
 [dependency-groups]
 lint = [
     "ruff",
-    "mypy>=2.3.0,<2.4.0",
+    "mypy>=2.5.0,<2.6.0",
     "lxml-stubs",
     "types-urllib3",
     "types-typed-ast",
