@@ -22,7 +22,7 @@ import tempfile
 from collections import UserString
 from decimal import Decimal
 from math import isfinite
-from typing import Any, ClassVar
+from typing import Any, ClassVar, SupportsIndex
 from weakref import finalize
 
 
@@ -75,8 +75,8 @@ class Path(UserString, os.PathLike):
     def startswith(
         self,
         prefix: str | tuple[str, ...] | UserString | os.PathLike,
-        start: int | None = 0,
-        end: int | None = sys.maxsize,
+        start: SupportsIndex | None = 0,
+        end: SupportsIndex | None = sys.maxsize,
     ) -> bool:
         if isinstance(prefix, (UserString, os.PathLike)):
             prefix = str(prefix)

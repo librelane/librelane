@@ -580,7 +580,7 @@ class XOR(KLayoutStep):
                 "--top",
                 self.config["DESIGN_NAME"],
                 "--threads",
-                thread_count,
+                str(thread_count),
                 *ignore_args,
                 abspath(layout_a),
                 abspath(layout_b),
