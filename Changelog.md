@@ -138,9 +138,19 @@ Style Notes
     variables, so PDKs whose pin layers allow only fixed-width shapes (e.g.
     ASAP7) can set them to 1. The default is still 2.
 
-* `OpenROAD.RepairDesign`
+* `OpenROAD.RepairDesign*`
 
   * Use `SYNTH_BUFFER_CELL` for port buffering.
+
+* `OpenROAD.RepairAntennasPostGRT`
+
+  * Added the step. Previously `OpenROAD.RepairAntennas`.
+
+* `OpenROAD.RepairAntennasPostDRT`
+
+  * Added the step.
+
+  * Deprecated `DRT_ANTENNA_REPAIR_JUMPER_ONLY` and `DRT_ANTENNA_REPAIR_DIODE_ONLY`.
 
 * `OpenROAD.STA*`
 
