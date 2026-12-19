@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -55,10 +56,10 @@ class Toolbox:
     between steps.
     """
 
-    def __init__(self, tmp_dir: str) -> None:
+    def __init__(self, tmp_dir: str | os.PathLike) -> None:
         # Only create before use, otherwise users will end up with
         # "librelane_run/tmp" created in their PWD because of the global toolbox
-        self.tmp_dir = tmp_dir
+        self.tmp_dir = str(tmp_dir)
 
         self.remove_cells_from_lib = lru_cache(16, True)(self.remove_cells_from_lib)  # type: ignore
         self.create_blackbox_model = lru_cache(16, True)(self.create_blackbox_model)  # type: ignore
@@ -488,30 +489,35 @@ class Toolbox:
             )
             return out_path
 
-        commands = ""
-        for define in list(defines):
-            commands += f"verilog_defines -D{define};\n"
-        commands += f"read_verilog -sv -lib {out_path};\n"
+        output_ys_path = os.path.abspath(f"{out_path}_yosys.ys")
+        with open(output_ys_path, "w", encoding="utf8") as f:
+            for define in list(defines):
+                print(f"verilog_defines -D{define}", file=f)
+            print(f"read_verilog -sv -lib {os.path.abspath(out_path)}", file=f)
+            print("blackbox", file=f)
+            print(
+                f"write_verilog -noattr -noexpr -nohex -nodec -defparam -blackboxes {os.path.abspath(out_path)}",
+                file=f,
+            )
 
         output_log_path = f"{out_path}_yosys.log"
-        output_log = open(output_log_path, "wb")  # noqa: SIM115
-        try:
-            subprocess.check_call(
-                [
-                    yosys,
-                    "-p",
-                    f"""
-                    {commands}
-                    blackbox;
-                    write_verilog -noattr -noexpr -nohex -nodec -defparam -blackboxes {out_path};
-                    """,
-                ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-            )
-        except subprocess.CalledProcessError as e:
-            output_log.close()
-            err(f"Failed to pre-process input models for linting with Yosys: {e}")
+        error = None
+        with open(output_log_path, "wb") as log_f:
+            try:
+                p = subprocess.Popen(
+                    (yosys, output_ys_path),
+                    stdout=log_f,
+                    stderr=subprocess.STDOUT,
+                )
+                returncode = p.wait()
+                if returncode != 0:
+                    error = (
+                        f"{shlex.join((yosys, output_ys_path))} returned {returncode}"
+                    )
+            except FileNotFoundError:
+                error = f"file {yosys} found, but may have a bad interpreter"
+        if error is not None:
+            err(f"Failed to pre-process input models for linting with Yosys ({error}):")
             with open(output_log_path, encoding="utf8") as f:
                 err(f.read())
             err("Will attempt to load models into linter as-is.")
