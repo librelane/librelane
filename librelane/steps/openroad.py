@@ -1361,22 +1361,22 @@ class PadRing(OpenROADStep):
         Variable(
             "PAD_SOUTH",
             list[str] | None,
-            "The pad instance names for the south pad row.",
+            "The pad instance names for the south pad row. Order is Y axis ascending, left to right.",
         ),
         Variable(
             "PAD_EAST",
             list[str] | None,
-            "The pad instance names for the east pad row.",
+            "The pad instance names for the east pad row. Order is Y axis ascending, bottom to top.",
         ),
         Variable(
             "PAD_NORTH",
             list[str] | None,
-            "The pad instance names for the north pad row.",
+            "The pad instance names for the north pad row. Order is X axis ascending, left to right.",
         ),
         Variable(
             "PAD_WEST",
             list[str] | None,
-            "The pad instance names for the west pad row.",
+            "The pad instance names for the west pad row. Order is Y axis ascending, bottom to top",
         ),
         Variable(
             "PAD_SPACING_MULTIPLE",
