@@ -40,7 +40,7 @@ if { [info exists ::env(DRT_SAVE_DRC_REPORT_ITERS)] } {
 
 set drt_args [list]
 lappend drt_args -droute_end_iter $::env(DRT_OPT_ITERS)
-lappend drt_args -or_seed 42
+lappend drt_args -or_seed $::env(DRT_SEED)
 lappend drt_args -verbose 1
 lappend drt_args {*}$drc_report_iter_step_arg
 drt_run 0 {*}$drt_args

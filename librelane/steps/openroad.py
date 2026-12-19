@@ -2119,6 +2119,12 @@ class DetailedRouting(OpenROADStep):
                 default=64,
             ),
             Variable(
+                "DRT_SEED",
+                int,
+                "Random seed for the order of nets to reroute. The default value is -1, and the allowed values are integers [0, MAX_INT].",
+                default=-1,
+            ),
+            Variable(
                 "DRT_SAVE_SNAPSHOTS",
                 bool,
                 "Experimental: saves an odb snapshot of the layout each routing iteration. This increases disk usage considerably but is useful for debugging.",
