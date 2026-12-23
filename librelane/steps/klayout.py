@@ -996,6 +996,7 @@ class LVS(KLayoutStep):
             for fn in cdl_lst:
                 with open(fn) as cdl_fh:
                     f.write(cdl_fh.read())
+            f.flush()
 
             opts = []
             if self.config["KLAYOUT_LVS_OPTIONS"]:

@@ -91,6 +91,32 @@ def test_parse_metric_modifiers():
                 "flower__max__height": Decimal("8.0"),
             },
         ),
+        (
+            {
+                "timing__setup__ws__corner:ss": Decimal("0.0"),
+                "timing__setup__ws__corner:tt": Decimal("2.5"),
+                "clock__skew__worst_hold__corner:tt": Decimal("0.0"),
+                "clock__skew__worst_hold__corner:ff": Decimal("-0.25"),
+                "count__min__corner:a": 0,
+                "count__min__corner:b": 5,
+            },
+            {
+                "timing__setup__ws": (math.inf, lambda x: min(x)),
+                "clock__skew__worst_hold": (-math.inf, lambda x: max(x)),
+                "count__min": (math.inf, lambda x: min(x)),
+            },
+            {
+                "timing__setup__ws__corner:ss": Decimal("0.0"),
+                "timing__setup__ws__corner:tt": Decimal("2.5"),
+                "timing__setup__ws": Decimal("0.0"),
+                "clock__skew__worst_hold__corner:tt": Decimal("0.0"),
+                "clock__skew__worst_hold__corner:ff": Decimal("-0.25"),
+                "clock__skew__worst_hold": Decimal("0.0"),
+                "count__min__corner:a": 0,
+                "count__min__corner:b": 5,
+                "count__min": 0,
+            },
+        ),
     ],
 )
 def test_aggregate_metrics(input, aggregators, expected):

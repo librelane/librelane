@@ -330,6 +330,26 @@ Style Notes
     `gf180mcu_ocd_sc_rt12t3v3`, and `ihp-sg13cmos5l`.
 
 * Fixed handling of `PAD_CELL_LIBRARY`, now available in config, synthesis and lint.
+# 3.0.20
+
+## Steps
+
+* `KLayout.LVS`
+
+  * Fixed issue where the temporary CDL file was not flushed properly before
+    reading.
+
+# 3.0.19
+
+## Misc. Enhancements/Bugfixes
+
+* Fixed a bug where metric aggregation may produce unexpected values when
+  processing falsey values (thanks, [@arcadia-1](https://github.com/arcadia-1)!)
+  
+## Documentation
+
+* Update documentation for `PAD_{SOUTH,EAST,NORTH,WEST}` to indicate the
+  directions (thanks, [@smunaut](https://github.com/smunaut)!)
 
 # 3.0.18
 
