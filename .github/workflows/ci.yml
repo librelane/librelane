@@ -9,7 +9,6 @@ on:
   push:
     branches:
       - "main"
-      - "dev"
       - "version-*"
       - "stable"
     tags-ignore:
@@ -34,7 +33,7 @@ concurrency:
       (github.event_name == 'push' && format('branch-{0}', github.ref_name)) ||
       ''
     }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || !(startsWith(github.ref_name, 'version-') || github.ref_name == 'main' || github.ref_name == 'dev') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || !(startsWith(github.ref_name, 'version-') || github.ref_name == 'main' || github.ref_name == 'stable') }}
 
 jobs:
   prepare:
@@ -54,7 +53,7 @@ jobs:
         id: version
         if: ${{ github.event_name == 'push' && (
               github.ref_name == 'main' ||
-              github.ref_name == 'dev' ||
+              github.ref_name == 'stable' ||
               startsWith(github.ref_name, 'version-')
             ) }}
         run: |
