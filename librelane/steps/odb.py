@@ -1156,3 +1156,67 @@ class InsertECODiodes(OdbpyStep):
             info(f"'INSERT_ECO_DIODES' not set. Skipping '{self.id}'…")
             return {}, {}
         return super().run(state_in, **kwargs)
+
+
+@dataclass
+class ECOReplacement:
+    """
+    :param target_instance_rx: A regular expression matching one or more instance
+        names to replace.
+    :param replacement_type: The cell type to replace with.
+    :param target_type: If provided, only instances that are already of this
+        target type are replaced. If not provided, all matched instances are
+        replaced.
+    :param strict: If set to true (default), A regex matching no instances will
+        cause the step to error out. If set to false, a warning is emitted
+        instead.
+    """
+
+    target_instance_rx: str
+    replacement_type: str
+    target_type: str | None = None
+    strict: bool = True
+
+
+@Step.factory.register()
+class ECOCellReplacement(OdbpyStep):
+    """
+    Experimental step to replace one or more instances' cell types with others
+    after global or detailed routing. The placement is legalized and global
+    routing is incrementally re-run for affected nets. Useful for manual resize
+    operations or similar.
+
+    The replacement cell type must have an interface identical to that of the
+    target instance (same pins). Otherwise, an error is thrown.
+
+    If run after detailed routing, detailed routing must be re-run as affected
+    nets that are altered are removed and require re-routing.
+    """
+
+    id = "Odb.ECOCellReplacement"
+    name = "ECO Cell Replacements"
+
+    config_vars = (
+        grt_variables
+        + dpl_variables
+        + [
+            Variable(
+                "ECO_CELL_REPLACEMENTS",
+                list[ECOReplacement] | None,
+                "List of cell patterns to perform an ECO replacement on.",
+            ),
+        ]
+    )
+
+    def get_script_path(self):
+        return os.path.join(get_script_dir(), "odbpy", "eco_replace.py")
+
+    def get_command(self) -> list[str]:
+        assert self.config_path is not None, "get_command called before start()"
+        return super().get_command() + ["--step-config", self.config_path]
+
+    def run(self, state_in: State, **kwargs):
+        if self.config["ECO_CELL_REPLACEMENTS"] is None:
+            info(f"'REPLACE_CELLS_ECO' not set. Skipping '{self.id}'…")
+            return {}, {}
+        return super().run(state_in, **kwargs)

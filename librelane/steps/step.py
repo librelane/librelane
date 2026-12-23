@@ -984,6 +984,7 @@ class Step(ABC):
             if flatten:
                 pdk_dirname = pdk_root_flat_dirname
 
+            dumpable_config.pop("PDK_ROOT", None)
             # So it's always the first one:
             dumpable_config = {"PDK_ROOT": pdk_dirname, **dumpable_config}
 

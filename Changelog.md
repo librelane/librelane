@@ -85,6 +85,14 @@ Style Notes
   * Changed `IO_PIN_V_THICKNESS_MULT` and `IO_PIN_H_THICKNESS_MULT` to PDK
     variables, so PDKs whose pin layers allow only fixed-width shapes (e.g.
     ASAP7) can set them to 1. The default is still 2.
+  
+* Created `Odb.ECOCellReplacement`
+
+  * Allows swapping instance type to another type with an identical pinout
+    based on variable `ECO_CELL_REPLACEMENTS` at any point after
+    (and only after) global routing, including after detailed routing (in which
+    case DetailedRouting has to be re-run, where it will re-route just the
+    affected nets.)
 
 * `Odb.InsertECODiodes`
 
@@ -1434,7 +1442,7 @@ original authors after Efabless Corporation has ceased operations.
 
   * New ECO steps using the variables `INSERT_ECO_BUFFERS` and
     `INSERT_ECO_DIODES` respectively to allow creation of buffers and diodes
-    after (and only after global routing,) with an option to run it after
+    after (and only after) global routing, with an option to run it after
     detailed routing so long as detailed routing is run again afterwards.
 
 * `Magic.*`
