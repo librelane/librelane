@@ -85,6 +85,7 @@ def generate_module_docs(app: Sphinx, conf: Config):
                     slugify=slugify,
                     pdk_variables=module.pdk_variables,
                     scl_variables=module.scl_variables,
+                    pad_variables=module.pad_variables,
                     Variable=librelane.config.Variable,
                 )
             )

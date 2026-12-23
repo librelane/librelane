@@ -155,10 +155,10 @@ Please be sure to read our [contributor's guide](https://librelane.readthedocs.i
 
 > [!TIP]
 >
-> The `main` branch is the stable branch for LibreLane, i.e., this branch is
-> updated less frequently and only accepts bugfixes.
+> The `main` branch is the development branch for LibreLane.
 >
-> Feature contributions should be directed towards the `dev` branch.
+> If your contribution is a bugfix and you would like that backported to the
+> stable branch, please mention that in the pull request or file an issue.
 
 ## License and Legal Info
 

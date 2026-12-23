@@ -101,9 +101,9 @@ def test_parse_metric_modifiers():
                 "count__min__corner:b": 5,
             },
             {
-                "timing__setup__ws": (math.inf, lambda x: min(x)),
-                "clock__skew__worst_hold": (-math.inf, lambda x: max(x)),
-                "count__min": (math.inf, lambda x: min(x)),
+                "timing__setup__ws": (math.inf, min),
+                "clock__skew__worst_hold": (-math.inf, max),
+                "count__min": (math.inf, min),
             },
             {
                 "timing__setup__ws__corner:ss": Decimal("0.0"),

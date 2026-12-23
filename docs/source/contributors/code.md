@@ -167,10 +167,7 @@ There are some special guidelines for scripts in `scripts/yosys`,
 
 ## Submissions
 
-Make your changes and then submit them as a pull requests to the:
-
-* `main` branch: For bugfixes.
-* `dev` branch: For new features.
+Make your changes and then submit them as a pull requests to the `main` branch.
 
 Consult [GitHub Help](https://help.github.com/articles/about-pull-requests/) for
 more information on using pull requests.
@@ -179,6 +176,9 @@ You need to understand what code you are changing, what the change does, and
 justify that change in the commit messages and PR.
 
 All code contributions must follow the {doc}`/contributors/llm-policy`.
+
+If your contribution is a bugfix and you would like that backported to the
+stable branch, please mention that in the pull request or file an issue.
 
 ### The Approval Process
 
