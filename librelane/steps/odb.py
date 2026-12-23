@@ -1161,21 +1161,30 @@ class InsertECODiodes(OdbpyStep):
 @dataclass
 class ECOReplacement:
     """
-    :param target_name: The name of the instance to replace.
+    :param target_instance_rx: A regular expression matching one or more instance
+        names to replace.
     :param replacement_type: The cell type to replace with.
+    :param target_type: If provided, only instances that are already of this
+        target type are replaced. If not provided, all matched instances are
+        replaced.
+    :param strict: If set to true (default), A regex matching no instances will
+        cause the step to error out. If set to false, a warning is emitted
+        instead.
     """
 
-    target_name: str
+    target_instance_rx: str
     replacement_type: str
+    target_type: str | None = None
+    strict: bool = True
 
 
 @Step.factory.register()
 class ECOCellReplacement(OdbpyStep):
     """
-    Experimental step to replace certain instances' cell types with others after
-    global or detailed routing. The placement is legalized and global routing is
-    incrementally re-run for affected nets. Useful for manual resize operations
-    or similar.
+    Experimental step to replace one or more instances' cell types with others
+    after global or detailed routing. The placement is legalized and global
+    routing is incrementally re-run for affected nets. Useful for manual resize
+    operations or similar.
 
     The replacement cell type must have an interface identical to that of the
     target instance (same pins). Otherwise, an error is thrown.
@@ -1195,7 +1204,7 @@ class ECOCellReplacement(OdbpyStep):
                 "ECO_CELL_REPLACEMENTS",
                 list[ECOReplacement] | None,
                 "List of cell patterns to perform an ECO replacement on.",
-            )
+            ),
         ]
     )
 
