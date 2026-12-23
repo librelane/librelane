@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # Copyright 2022 Efabless Corporation
 # place_diodes Copyright (C) 2020 Sylvain Munaut <tnt@246tNt.com>
 #
@@ -14,14 +13,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import random
+import sys
+from decimal import Decimal
+
+import click
 import odb
 
-import sys
-import click
-import random
-from decimal import Decimal
-from typing import Optional, List
-from reader import click_odb, OdbReader
+from reader import OdbReader, click_odb
 
 
 @click.group()
@@ -37,7 +36,7 @@ class DiodeInserter:
         diode_pin: str,
         threshold_microns: Decimal,
         side_strategy: str = "source",
-        port_protect_polarities: Optional[List[str]] = None,
+        port_protect_polarities: list[str] | None = None,
         verbose=False,
     ):
         print(f"Using threshold {threshold_microns}µm…")

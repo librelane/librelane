@@ -15,8 +15,9 @@ from decimal import Decimal
 
 import pytest
 
-from librelane.config import config
 from librelane.common import Path
+from librelane.config import Instance, Macro, config
+from librelane.config.variable import Orientation
 
 pytestmark = pytest.mark.all
 
@@ -26,7 +27,7 @@ mock_variables = pytest.mock_variables
 @pytest.mark.usefixtures("_mock_conf_fs")
 @mock_variables()
 def test_dict_config():
-    from librelane.config import Meta, Config
+    from librelane.config import Config, Meta
 
     cfg, _ = Config.load(
         {"DESIGN_NAME": "whatever", "VERILOG_FILES": "dir::src/*.v"},
@@ -45,7 +46,7 @@ def test_dict_config():
             "PDK": "dummy",
             "STD_CELL_LIBRARY": "dummy_scl",
             "VERILOG_FILES": ["/cwd/src/a.v", "/cwd/src/b.v"],
-            "EXAMPLE_PDK_VAR": Decimal("10"),
+            "EXAMPLE_PDK_VAR": Decimal(10),
             "GRT_REPAIR_ANTENNAS": True,
             "RUN_HEURISTIC_DIODE_INSERTION": False,
             "DIODE_ON_PORTS": "none",
@@ -66,7 +67,7 @@ def test_dict_config():
 @pytest.mark.usefixtures("_mock_conf_fs")
 @mock_variables()
 def test_json_config():
-    from librelane.config import Meta, Config
+    from librelane.config import Config, Meta
 
     with open("/cwd/config.json", "w") as f:
         f.write(
@@ -98,7 +99,7 @@ def test_json_config():
             "PDK": "dummy",
             "STD_CELL_LIBRARY": "dummy_scl",
             "VERILOG_FILES": ["/cwd/src/a.v", "/cwd/src/b.v"],
-            "EXAMPLE_PDK_VAR": Decimal("10"),
+            "EXAMPLE_PDK_VAR": Decimal(10),
             "GRT_REPAIR_ANTENNAS": True,
             "RUN_HEURISTIC_DIODE_INSERTION": False,
             "DIODE_ON_PORTS": "none",
@@ -122,7 +123,7 @@ def test_json_config():
 @pytest.mark.usefixtures("_mock_conf_fs")
 @mock_variables()
 def test_yaml_config():
-    from librelane.config import Meta, Config
+    from librelane.config import Config, Meta
 
     with open("/cwd/config.yaml", "w") as f:
         f.write(
@@ -151,7 +152,7 @@ def test_yaml_config():
             "PDK": "dummy",
             "STD_CELL_LIBRARY": "dummy_scl",
             "VERILOG_FILES": ["/cwd/src/a.v", "/cwd/src/b.v"],
-            "EXAMPLE_PDK_VAR": Decimal("10"),
+            "EXAMPLE_PDK_VAR": Decimal(10),
             "GRT_REPAIR_ANTENNAS": True,
             "RUN_HEURISTIC_DIODE_INSERTION": False,
             "DIODE_ON_PORTS": "none",
@@ -175,7 +176,7 @@ def test_yaml_config():
 @pytest.mark.usefixtures("_mock_conf_fs")
 @mock_variables()
 def test_tcl_config():
-    from librelane.config import Meta, Config
+    from librelane.config import Config, Meta
 
     with open("/cwd/config.tcl", "w") as f:
         f.write(
@@ -185,9 +186,9 @@ def test_tcl_config():
                 /cwd/src/a.v\\
                 /cwd/src/b.v\\
             "
-                    
+
             set ::env(RANDOM_ARRAY) ""
-            
+
             # cant test glob because of the mock filesystem
             """
         )
@@ -208,7 +209,7 @@ def test_tcl_config():
             "PDK": "dummy",
             "STD_CELL_LIBRARY": "dummy_scl",
             "VERILOG_FILES": ["/cwd/src/a.v", "/cwd/src/b.v"],
-            "EXAMPLE_PDK_VAR": Decimal("10"),
+            "EXAMPLE_PDK_VAR": Decimal(10),
             "GRT_REPAIR_ANTENNAS": True,
             "RUN_HEURISTIC_DIODE_INSERTION": False,
             "DIODE_ON_PORTS": "none",
@@ -269,7 +270,7 @@ def test_multiconf():
             "PDK": "dummy",
             "STD_CELL_LIBRARY": "dummy_scl",
             "VERILOG_FILES": ["/cwd/src/a.v", "/cwd/src/b.v"],
-            "EXAMPLE_PDK_VAR": Decimal("10"),
+            "EXAMPLE_PDK_VAR": Decimal(10),
             "GRT_REPAIR_ANTENNAS": False,
             "RUN_HEURISTIC_DIODE_INSERTION": False,
             "DIODE_ON_PORTS": "none",
@@ -289,7 +290,7 @@ def test_multiconf():
 @pytest.mark.usefixtures("_mock_conf_fs")
 @mock_variables()
 def test_mixed_configs():
-    from librelane.config import Meta, Config
+    from librelane.config import Config, Meta
 
     with open("/cwd/config.json", "w") as f:
         f.write(
@@ -331,7 +332,7 @@ def test_mixed_configs():
             "PDK": "dummy",
             "STD_CELL_LIBRARY": "dummy_scl",
             "VERILOG_FILES": ["/cwd/src/a.v", "/cwd/src/b.v"],
-            "EXAMPLE_PDK_VAR": Decimal("30"),
+            "EXAMPLE_PDK_VAR": Decimal(30),
             "GRT_REPAIR_ANTENNAS": True,
             "RUN_HEURISTIC_DIODE_INSERTION": False,
             "DIODE_ON_PORTS": "none",
@@ -429,9 +430,9 @@ def test_with_increment():
         config.flow_common_variables + step1_variables, {}, True
     )
 
-    assert (
-        step1_cfg == step1_cfg_incr
-    ), "_with_increment not properly working as a filter"
+    assert step1_cfg == step1_cfg_incr, (
+        "_with_increment not properly working as a filter"
+    )
 
 
 @pytest.mark.usefixtures("_mock_conf_fs")
@@ -492,7 +493,7 @@ def test_automatic_conversion():
 @pytest.mark.usefixtures("_mock_conf_fs")
 @mock_variables()
 def test_pdk():
-    from librelane.config import InvalidConfig, Config
+    from librelane.config import Config, InvalidConfig
 
     cfg1, _ = Config.load(
         {
@@ -570,15 +571,15 @@ def test_pdk():
             pdk="dumm",
         )
 
-    assert True in [
-        "similarly-named" in warning for warning in e.value.warnings
-    ], "invalid PDK did not return suggestions in warnings"
+    assert True in ["similarly-named" in warning for warning in e.value.warnings], (
+        "invalid PDK did not return suggestions in warnings"
+    )
 
 
 @pytest.mark.usefixtures("_mock_conf_fs")
 @mock_variables()
 def test_invalid_keys(caplog: pytest.LogCaptureFixture):
-    from librelane.config import InvalidConfig, Config
+    from librelane.config import Config, InvalidConfig
 
     with open("/cwd/config.json", "w") as f:
         f.write(
@@ -600,13 +601,13 @@ def test_invalid_keys(caplog: pytest.LogCaptureFixture):
             pdk_root="/pdk",
         )
     except InvalidConfig as e:
-        assert (  # noqa: PT017
-            e is None
-        ), "unknown variable triggered an error when loading from a meta.version: 1 JSON file"
+        assert e is None, (
+            "unknown variable triggered an error when loading from a meta.version: 1 JSON file"
+        )
 
-    assert (
-        "unknown key" in caplog.text
-    ), "unknown variable did not trigger a warning when loading from a meta.version: 1 JSON file"
+    assert "unknown key" in caplog.text, (
+        "unknown variable did not trigger a warning when loading from a meta.version: 1 JSON file"
+    )
     caplog.clear()
 
     with pytest.raises(InvalidConfig, match="Unknown key") as e:
@@ -623,9 +624,9 @@ def test_invalid_keys(caplog: pytest.LogCaptureFixture):
             pdk_root="/pdk",
         )
 
-    assert (
-        e is not None
-    ), "unknown variable did not trigger an error when loading from dict"
+    assert e is not None, (
+        "unknown variable did not trigger an error when loading from dict"
+    )
 
     Config.load(
         {
@@ -640,9 +641,9 @@ def test_invalid_keys(caplog: pytest.LogCaptureFixture):
         pdk_root="/pdk",
     )
 
-    assert (
-        "has been removed" in caplog.text
-    ), "removed variable did not trigger a warning when loading from a meta.version: 1 JSON file"
+    assert "has been removed" in caplog.text, (
+        "removed variable did not trigger a warning when loading from a meta.version: 1 JSON file"
+    )
     caplog.clear()
 
 
@@ -724,7 +725,212 @@ def test_dis_migration(caplog: pytest.LogCaptureFixture):
     assert cfg["RUN_HEURISTIC_DIODE_INSERTION"], "failed to migrate dis 6 properly"
     assert cfg["DIODE_ON_PORTS"] == "in", "failed to migrate dis 6 properly"
 
-    assert (
-        "See 'Migrating DIODE_INSERTION_STRATEGY'" in caplog.text
-    ), "diode insertion strategy did not trigger a warning"
+    assert "See 'Migrating DIODE_INSERTION_STRATEGY'" in caplog.text, (
+        "diode insertion strategy did not trigger a warning"
+    )
     caplog.clear()
+
+
+@pytest.mark.usefixtures("_mock_conf_fs")
+@mock_variables()
+def test_config_inline_var_substitution():
+    from librelane.config import Config, Meta
+
+    with open("/cwd/config.yaml", "w") as f:
+        f.write(
+            """
+            DESIGN_NAME: whatever
+            VERILOG_FILES:
+                - "src2/{DESIGN_NAME}_top.v"
+                - "dir::src2/{DESIGN_NAME}_top.v"
+                - dir::src/*.v
+            meta:
+                version: 3
+                flow: Whatever
+            """
+        )
+
+    cfg, _ = Config.load(
+        "/cwd/config.yaml",
+        config.flow_common_variables,
+        pdk="dummy",
+        scl="dummy_scl",
+        pdk_root="/pdk",
+    )
+
+    assert cfg == Config(
+        {
+            "DESIGN_DIR": "/cwd",
+            "DESIGN_NAME": "whatever",
+            "PDK_ROOT": "/pdk",
+            "PDK": "dummy",
+            "STD_CELL_LIBRARY": "dummy_scl",
+            "VERILOG_FILES": [
+                "src2/whatever_top.v",
+                "/cwd/src2/whatever_top.v",
+                "/cwd/src/a.v",
+                "/cwd/src/b.v",
+            ],
+            "EXAMPLE_PDK_VAR": Decimal(10),
+            "GRT_REPAIR_ANTENNAS": True,
+            "RUN_HEURISTIC_DIODE_INSERTION": False,
+            "DIODE_ON_PORTS": "none",
+            "MACROS": None,
+            "TECH_LEFS": {
+                "nom_*": Path(
+                    "/pdk/dummy/libs.ref/techlef/dummy_scl/dummy_tech_lef.tlef"
+                )
+            },
+            "DEFAULT_CORNER": "nom_tt_025C_1v80",
+            "RANDOM_ARRAY": None,
+        },
+        meta=Meta(version=3, flow="Whatever"),
+    ), "Generated configuration does not match expected value"
+
+    assert Config.get_meta("/cwd/config.yaml", flow_override="OtherWhatever") == Meta(
+        version=3, flow="OtherWhatever"
+    ), "get_meta test failed"
+
+
+@pytest.mark.usefixtures("_mock_conf_fs")
+@mock_variables()
+def test_config_array_macro():
+    from librelane.config import Config, Meta
+
+    with open("/cwd/config.yaml", "w") as f:
+        f.write(
+            """
+            DESIGN_NAME: whatever
+            VERILOG_FILES:
+                - dir::src/*.v
+            MACROS:
+                spm:
+                    gds:
+                        - "/cwd"
+                    lef:
+                        - "/cwd"
+                    instances:
+                        epic_sram_512x8_{X}_{Y}:
+                            orientation: N
+                            array:
+                                offset: [100, 100]
+                                step: [100, 100]
+                                dimensions: [2, 2]
+            meta:
+                version: 3
+                flow: Whatever
+            """
+        )
+
+    cfg, _ = Config.load(
+        "/cwd/config.yaml",
+        config.flow_common_variables,
+        pdk="dummy",
+        scl="dummy_scl",
+        pdk_root="/pdk",
+    )
+
+    expected = Config(
+        {
+            "DESIGN_DIR": "/cwd",
+            "DESIGN_NAME": "whatever",
+            "PDK_ROOT": "/pdk",
+            "PDK": "dummy",
+            "STD_CELL_LIBRARY": "dummy_scl",
+            "VERILOG_FILES": [
+                "/cwd/src/a.v",
+                "/cwd/src/b.v",
+            ],
+            "EXAMPLE_PDK_VAR": Decimal(10),
+            "GRT_REPAIR_ANTENNAS": True,
+            "RUN_HEURISTIC_DIODE_INSERTION": False,
+            "DIODE_ON_PORTS": "none",
+            "MACROS": {
+                "spm": Macro(
+                    gds=[Path("/cwd")],
+                    lef=[Path("/cwd")],
+                    instances={
+                        "epic_sram_512x8_0_0": Instance(
+                            location=(
+                                Decimal("100.0"),
+                                Decimal("100.0"),
+                            ),
+                            orientation=Orientation.N,
+                        ),
+                        "epic_sram_512x8_1_0": Instance(
+                            location=(
+                                Decimal("200.0"),
+                                Decimal("100.0"),
+                            ),
+                            orientation=Orientation.N,
+                        ),
+                        "epic_sram_512x8_0_1": Instance(
+                            location=(
+                                Decimal("100.0"),
+                                Decimal("200.0"),
+                            ),
+                            orientation=Orientation.N,
+                        ),
+                        "epic_sram_512x8_1_1": Instance(
+                            location=(
+                                Decimal("200.0"),
+                                Decimal("200.0"),
+                            ),
+                            orientation=Orientation.N,
+                        ),
+                    },
+                )
+            },
+            "TECH_LEFS": {
+                "nom_*": Path(
+                    "/pdk/dummy/libs.ref/techlef/dummy_scl/dummy_tech_lef.tlef"
+                )
+            },
+            "DEFAULT_CORNER": "nom_tt_025C_1v80",
+            "RANDOM_ARRAY": None,
+        },
+        meta=Meta(version=3, flow="Whatever"),
+    )
+
+    assert cfg == expected, "Generated configuration does not match expected value"
+
+
+@pytest.mark.usefixtures("_mock_conf_fs")
+@mock_variables()
+def test_config_array_macro_invalid():
+    from librelane.config import Config
+
+    with open("/cwd/config.yaml", "w") as f:
+        f.write(
+            """
+            DESIGN_NAME: whatever
+            VERILOG_FILES:
+                - dir::src/*.v
+            MACROS:
+                spm:
+                    gds:
+                        - "/cwd"
+                    lef:
+                        - "/cwd"
+                    instances:
+                        foobar_{{X}}_{{Y}}:
+                            location: [1,1]
+                            orientation: N
+                            array:
+                                offset: [100, 100]
+                                step: [100, 100]
+                                dimensions: [2, 2]
+            meta:
+                version: 3
+                flow: Whatever
+            """
+        )
+
+    with pytest.raises(RuntimeError):
+        _ = Config.load(
+            "/cwd/config.yaml",
+            config.flow_common_variables,
+            pdk="dummy",
+            scl="dummy_scl",
+            pdk_root="/pdk",
+        )

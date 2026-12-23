@@ -1,3 +1,7 @@
+# Copyright 2026 LibreLane Contributors
+#
+# Adapted from OpenLane 2
+#
 # Copyright 2021-2022 Efabless Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -11,19 +15,22 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-# flake8: noqa E402
-import odb
-from openroad import Tech, Design
+from __future__ import annotations
 
-import re
-import sys
+import inspect
 import json
 import locale
-import inspect
-from functools import wraps
+import re
+import sys
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 from fnmatch import fnmatch
-from typing import Callable, Dict
+from functools import wraps
+
+import odb
+from dpl import Opendp
+from grt import GlobalRouter, IncrementalGRoute
+from openroad import Design, Tech
 
 # -- START: Environment Fixes
 try:
@@ -37,20 +44,70 @@ import click
 import rich
 from rich.table import Table
 
-# Re-export for subfunctions
-rich
-click
-Table
-odb
-
-write_fn: Dict[str, Callable] = {
+write_fn: dict[str, Callable] = {
     "def": lambda reader, file: file and reader.design.writeDef(file),
     "odb": lambda reader, file: file and reader.design.writeDb(file),
 }
 auto_handled_output_opts = [f"output_{key}" for key in write_fn]
 
 
-class OdbReader(object):
+class ECOManager:
+    def __init__(self, reader: OdbReader):
+        self.reader = reader
+
+    def __enter__(self):
+        self.insts_to_temporarily_lock_then_unlock_later: dict[str, str] = {}
+        self.grt: GlobalRouter = self.reader.design.getGlobalRouter()
+        self.reader._grt_setup(self.grt)
+        self.dpl: Opendp = self.reader.design.getOpendp()
+        self.grt_inc = IncrementalGRoute(self.grt, self.reader.block)
+
+        for inst in self.reader.block.getInsts():
+            if inst.getPlacementStatus() != "LOCKED":
+                self.insts_to_temporarily_lock_then_unlock_later[inst.getName()] = (
+                    inst.getPlacementStatus()
+                )
+                inst.setPlacementStatus("LOCKED")
+
+        return self
+
+    def add_dirty_net(self, net: odb.dbNet):
+        return self.grt.addDirtyNet(net)
+
+    def unlock_instance(self, inst: odb.dbInst):
+        if inst.getName() in self.insts_to_temporarily_lock_then_unlock_later:
+            del self.insts_to_temporarily_lock_then_unlock_later[inst.getName()]
+        inst.setPlacementStatus("PLACED")
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc is None:
+            site = self.reader.rows[0].getSite()
+            max_disp_x = int(
+                self.reader.design.micronToDBU(
+                    self.reader.config["PL_MAX_DISPLACEMENT_X"]
+                )
+                / site.getWidth()
+            )
+            max_disp_y = int(
+                self.reader.design.micronToDBU(
+                    self.reader.config["PL_MAX_DISPLACEMENT_Y"]
+                )
+                / site.getHeight()
+            )
+            self.dpl.detailedPlacement(max_disp_x, max_disp_y)
+
+            self.grt_inc.updateRoutes(True)
+
+            for (
+                inst_name,
+                previous_status,
+            ) in self.insts_to_temporarily_lock_then_unlock_later.items():
+                self.reader.block.findInst(inst_name).setPlacementStatus(
+                    previous_status
+                )
+
+
+class OdbReader:
     def __init__(self, *args, **kwargs):
         self.ord_tech = Tech()
         self.design = Design(self.ord_tech)
@@ -60,7 +117,7 @@ class OdbReader(object):
             self.design.readDb(db_in)
         elif len(args) == 2:
             lef_in, def_in = args
-            if not (isinstance(lef_in, list) or isinstance(lef_in, tuple)):
+            if not isinstance(lef_in, (list, tuple)):
                 lef_in = [lef_in]
             for lef in lef_in:
                 self.ord_tech.readLef(lef)
@@ -69,25 +126,25 @@ class OdbReader(object):
 
         self.config = None
         if "config_path" in kwargs and kwargs["config_path"] is not None:
-            self.config = json.load(
-                open(kwargs["config_path"], encoding="utf8"),
-                parse_float=Decimal,
-            )
+            with open(kwargs["config_path"], encoding="utf8") as f:
+                self.config = json.load(f, parse_float=Decimal)
 
-        self.db = self.ord_tech.getDB()
-        self.tech = self.db.getTech()
-        self.chip = self.db.getChip()
-        self.layers = {l.getName(): l for l in self.tech.getLayers()}
-        self.libs = self.db.getLibs()
-        self.cells = {}
+        self.db: odb.dbDatabase = self.ord_tech.getDB()
+        self.tech: odb.dbTech = self.db.getTech()
+        self.chip: odb.dbChip = self.db.getChip()
+        self.layers: dict[str, odb.dbTechLayer] = {
+            l.getName(): l for l in self.tech.getLayers()
+        }
+        self.libs: Sequence[odb.dbLib] = self.db.getLibs()
+        self.cells: dict[str, odb.dbMaster] = {}
         for lib in self.libs:
-            self.cells.update({m: m for m in lib.getMasters()})
+            self.cells.update({m.getName(): m for m in lib.getMasters()})
         if self.chip is not None:
-            self.block = self.db.getChip().getBlock()
-            self.name = self.block.getName()
-            self.rows = self.block.getRows()
-            self.dbunits = self.block.getDefUnits()
-            self.instances = self.block.getInsts()
+            self.block: odb.dbBlock = self.db.getChip().getBlock()
+            self.name: str = self.block.getName()
+            self.rows: Sequence[odb.dbRow] = self.block.getRows()
+            self.dbunits: int = self.block.getDefUnits()
+            self.instances: Sequence[odb.dbInst] = self.block.getInsts()
 
         busbitchars = re.escape("[]")  # TODO: Get alternatives from LEF parser
         # dividerchar = re.escape("/")  # TODO: Get alternatives from LEF parser
@@ -186,6 +243,9 @@ class OdbReader(object):
             True
         )  # The first variable updates guides- not sure why the default is False
 
+    def eco_manager(self) -> ECOManager:
+        return ECOManager(self)
+
 
 def click_odb(function):
     @wraps(function)
@@ -204,9 +264,7 @@ def click_odb(function):
                 id = key[7:]
                 outputs.append((id, value))
 
-        kwargs = {
-            k: kwargs[k] for k in kwargs.keys() if not k in auto_handled_output_opts
-        }
+        kwargs = {k: kwargs[k] for k in kwargs if not k in auto_handled_output_opts}
 
         if "input_db" in parameter_keys:
             kwargs["input_db"] = input_db
@@ -248,3 +306,28 @@ def click_odb(function):
     wrapper = click.argument("input_db")(wrapper)
 
     return wrapper
+
+
+def lln_metric(name: str, metric: str):
+    print(f"%OL_METRIC {name} {metric}")
+
+
+def lln_metric_i(name: str, metric: int):
+    print(f"%OL_METRIC_I {name} {metric}")
+
+
+def lln_metric_f(name: str, metric: float):
+    print(f"%OL_METRIC_F {name} {metric}")
+
+
+__all__ = [
+    "OdbReader",
+    "Table",
+    "click",
+    "click_odb",
+    "lln_metric",
+    "lln_metric_f",
+    "lln_metric_i",
+    "odb",
+    "rich",
+]

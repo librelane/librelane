@@ -45,7 +45,7 @@ jobs:
       design_matrix: ${{ steps.set-matrix.outputs.design_matrix }}
       sky130_hash: ${{ steps.set-rev.outputs.sky130_hash }}
       gf180mcu_hash: ${{ steps.set-rev.outputs.gf180mcu_hash }}
-      ihp-sg13g2_hash: ${{ steps.set-rev.outputs.ihp-sg13g2_hash }}
+      ihp-sg13_hash: ${{ steps.set-rev.outputs.ihp-sg13_hash }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,14 +76,14 @@ jobs:
       - name: Set Matrix
         id: set-matrix
         run: |
-          python3 ./.github/test_sets/get_test_matrix.py --scl sky130A/sky130_fd_sc_hd --scl sky130A/sky130_fd_sc_hdll --scl sky130A/sky130_fd_sc_ls --scl sky130A/sky130_fd_sc_ms --scl gf180mcuD/gf180mcu_fd_sc_mcu7t5v0 --scl gf180mcuD/gf180mcu_fd_sc_mcu9t5v0 --scl gf180mcuD/gf180mcu_as_sc_mcu7t3v3 --scl ihp-sg13g2/sg13g2_stdcell $TEST_SETS
-          echo "design_matrix=$(python3 ./.github/test_sets/get_test_matrix.py --scl sky130A/sky130_fd_sc_hd --scl sky130A/sky130_fd_sc_hdll --scl sky130A/sky130_fd_sc_ls --scl sky130A/sky130_fd_sc_ms --scl gf180mcuD/gf180mcu_fd_sc_mcu7t5v0 --scl gf180mcuD/gf180mcu_fd_sc_mcu9t5v0 --scl gf180mcuD/gf180mcu_as_sc_mcu7t3v3 --scl ihp-sg13g2/sg13g2_stdcell $TEST_SETS)" >> $GITHUB_OUTPUT
+          python3 ./.github/test_sets/get_test_matrix.py --scl sky130A/sky130_fd_sc_hd --scl sky130A/sky130_fd_sc_hdll --scl sky130A/sky130_fd_sc_ls --scl sky130A/sky130_fd_sc_ms --scl gf180mcuD/gf180mcu_fd_sc_mcu7t5v0 --scl gf180mcuD/gf180mcu_fd_sc_mcu9t5v0 --scl gf180mcuD/gf180mcu_as_sc_mcu7t3v3 --scl gf180mcuD/gf180mcu_ocd_sc_rt12t3v3 --scl ihp-sg13g2/sg13g2_stdcell --scl ihp-sg13cmos5l/sg13cmos5l_stdcell $TEST_SETS
+          echo "design_matrix=$(python3 ./.github/test_sets/get_test_matrix.py --scl sky130A/sky130_fd_sc_hd --scl sky130A/sky130_fd_sc_hdll --scl sky130A/sky130_fd_sc_ls --scl sky130A/sky130_fd_sc_ms --scl gf180mcuD/gf180mcu_fd_sc_mcu7t5v0 --scl gf180mcuD/gf180mcu_fd_sc_mcu9t5v0 --scl gf180mcuD/gf180mcu_as_sc_mcu7t3v3 --scl gf180mcuD/gf180mcu_ocd_sc_rt12t3v3 --scl ihp-sg13g2/sg13g2_stdcell --scl ihp-sg13cmos5l/sg13cmos5l_stdcell $TEST_SETS)" >> $GITHUB_OUTPUT
       - name: Get Open PDKs Revision
         id: set-rev
         run: |
           echo "sky130_hash=$(python3 ./.github/scripts/get_pdk_hash.py ./librelane/pdk_hashes.yaml --pdk-family sky130)" >> $GITHUB_OUTPUT
           echo "gf180mcu_hash=$(python3 ./.github/scripts/get_pdk_hash.py ./librelane/pdk_hashes.yaml --pdk-family gf180mcu)" >> $GITHUB_OUTPUT
-          echo "ihp-sg13g2_hash=$(python3 ./.github/scripts/get_pdk_hash.py ./librelane/pdk_hashes.yaml --pdk-family ihp-sg13g2)" >> $GITHUB_OUTPUT
+          echo "ihp-sg13_hash=$(python3 ./.github/scripts/get_pdk_hash.py ./librelane/pdk_hashes.yaml --pdk-family ihp-sg13)" >> $GITHUB_OUTPUT
       - name: Cache sky130 PDK
         uses: actions/cache@v6
         with:
@@ -104,16 +104,16 @@ jobs:
         run: |
           ciel enable --github-token ${{ secrets.GITHUB_TOKEN }} --pdk gf180mcu --pdk-root ./.ciel-gf180mcu ${{ steps.set-rev.outputs.gf180mcu_hash }} --include-libraries all
           find ./.ciel-gf180mcu -maxdepth 4
-      - name: Cache ihp-sg13g2 PDK
+      - name: Cache ihp-sg13 PDK
         uses: actions/cache@v6
         with:
-          path: ./.ciel-ihp-sg13g2
-          key: cache-ihp-sg13g2-pdk-${{ steps.set-rev.outputs.ihp-sg13g2_hash }}
+          path: ./.ciel-ihp-sg13
+          key: cache-ihp-sg13-pdk-${{ steps.set-rev.outputs.ihp-sg13_hash }}
           enableCrossOsArchive: true
-      - name: Enable ihp-sg13g2 PDK
+      - name: Enable ihp-sg13 PDK
         run: |
-          ciel enable --github-token ${{ secrets.GITHUB_TOKEN }} --pdk ihp-sg13g2 --pdk-root ./.ciel-ihp-sg13g2 ${{ steps.set-rev.outputs.ihp-sg13g2_hash }}
-          find ./.ciel-ihp-sg13g2 -maxdepth 4
+          ciel enable --github-token ${{ secrets.GITHUB_TOKEN }} --pdk ihp-sg13 --pdk-root ./.ciel-ihp-sg13 ${{ steps.set-rev.outputs.ihp-sg13_hash }}
+          find ./.ciel-ihp-sg13 -maxdepth 4
   lint:
     name: Lint
     runs-on: ubuntu-24.04
@@ -121,7 +121,7 @@ jobs:
       - name: Check out repo
         uses: actions/checkout@v7
       - name: Set Up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.10"
       - name: Install Linters
@@ -134,14 +134,14 @@ jobs:
     needs: [lint, prepare]
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"] # , "3.14"] # lxml, klayout still not built
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
       fail-fast: false
-    name: Build and Unit Test (Python ${{ matrix.python-version }})
+    name: Build and Test Basic Flow - Python ${{ matrix.python-version }}
     steps:
       - name: Check out repo
         uses: actions/checkout@v7
       - name: Set Up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Run Unit Tests
@@ -151,6 +151,16 @@ jobs:
           ./venv/bin/coverage run -m pytest -n auto
           ./venv/bin/coverage report
           ./venv/bin/coverage html
+      - name: Cache sky130 PDK
+        uses: actions/cache@v6
+        with:
+          path: ./.ciel-sky130
+          key: cache-sky130-pdk-${{ needs.prepare.outputs.sky130_hash }}
+          enableCrossOsArchive: true
+      - name: Smoke-Test Basic Flow
+        run: |
+          python3 -m pip install -e '.[tools]'
+          python3 -m librelane --manual-pdk --pdk-root ./.ciel-sky130 --flow Basic --smoke-test
   build-linux-x86_64:
     needs: [lint, prepare]
     runs-on: ubuntu-24.04
@@ -159,6 +169,14 @@ jobs:
     name: Build (Nix/x86_64-linux)
     steps:
       - uses: actions/checkout@v7
+      - name: Maximize build space
+        uses: AdityaGarg8/remove-unwanted-software@v5
+        with:
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+          remove-docker-images: "true"
       - name: Initialize Step Unit Test Submodule
         run: |
           git submodule update --init test/steps/all
@@ -172,7 +190,7 @@ jobs:
           key: nix-store-x86_64-linux-${{ github.run_id }}
       - uses: ./.github/actions/setup_nix
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ env.GITHUB_TOKEN }}
           nix_cache_domain: ${{ vars.NIX_CACHE }}
           nix_public_key: ${{ vars.NIX_PUBLIC_KEY }}
       - name: Cache sky130 PDK
@@ -217,6 +235,14 @@ jobs:
     name: Build (Nix/aarch64-linux)
     steps:
       - uses: actions/checkout@v7
+      - name: Maximize build space
+        uses: AdityaGarg8/remove-unwanted-software@v5
+        with:
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+          remove-docker-images: "true"
       - name: Initialize Step Unit Test Submodule
         run: |
           git submodule update --init test/steps/all
@@ -225,7 +251,7 @@ jobs:
           echo "GITHUB_TOKEN=${{ secrets.BOT_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}" >> $GITHUB_ENV
       - uses: ./.github/actions/setup_nix
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ env.GITHUB_TOKEN }}
           nix_cache_domain: ${{ vars.NIX_CACHE }}
           nix_public_key: ${{ vars.NIX_PUBLIC_KEY }}
       - name: Cache sky130 PDK
@@ -255,16 +281,9 @@ jobs:
         os:
           [
             {
-              name: "macOS 15 (Intel)",
+              name: "macOS 26",
               family: "darwin",
-              runner: "macos-15",
-              arch: "x86_64",
-              nix: "x86_64-darwin",
-            },
-            {
-              name: "macOS 15",
-              family: "darwin",
-              runner: "macos-15",
+              runner: "macos-26",
               arch: "aarch64",
               nix: "aarch64-darwin",
             },
@@ -283,7 +302,7 @@ jobs:
           echo "GITHUB_TOKEN=${{ secrets.BOT_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}" >> $GITHUB_ENV
       - uses: ./.github/actions/setup_nix
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ env.GITHUB_TOKEN }}
           nix_cache_domain: ${{ vars.NIX_CACHE }}
           nix_public_key: ${{ vars.NIX_PUBLIC_KEY }}
       - name: Cache sky130 PDK
@@ -453,7 +472,7 @@ jobs:
       - name: Check out repo
         uses: actions/checkout@v7
       - name: Set Up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.10"
       - if: ${{ matrix.engine == 'docker' }}
@@ -649,10 +668,13 @@ jobs:
             nix run . -- \
               --pdk sky130A \
               --smoke-test
-      - name: Smoke (ihp-sg13g2)
+      - name: Smoke (ihp-sg13)
         run: |
             nix run . -- \
               --pdk ihp-sg13g2 \
+              --smoke-test
+            nix run . -- \
+              --pdk ihp-sg13cmos5l \
               --smoke-test
       - name: Smoke (gf180mcu)
         run: |

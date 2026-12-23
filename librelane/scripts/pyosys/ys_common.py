@@ -18,6 +18,7 @@
 import os
 import re
 import sys
+import shlex
 from typing import Iterable, List, Optional, Tuple, Union
 
 try:
@@ -39,7 +40,7 @@ except ImportError:
         )
         exit(-1)
 
-_yosys_version_extracted: Optional[Tuple[int, int]] = None
+_yosys_version_extracted: Tuple[int, int] | None = None
 
 
 def yosys_version_at_least(*target: Tuple[int, ...]) -> Tuple[int, int]:
@@ -64,6 +65,9 @@ def yosys_version_at_least(*target: Tuple[int, ...]) -> Tuple[int, int]:
 
 
 def _Design_run_pass(self, *command):
+    if pass_dump := os.getenv("_LIBRELANE_YOSYS_DUMP_PASSES_TO"):
+        with open(pass_dump, "a+", encoding="utf8") as f:
+            print(shlex.join(command), file=f)
     ys.Pass.call(self, command)
 
 
@@ -151,6 +155,8 @@ def _Design_add_blackbox_models(
                 "-sv",
                 "-setattr",
                 "keep_hierarchy",
+                "-setattr",
+                "blackbox",
                 "-lib",
                 *include_args,
                 *define_args,
@@ -165,6 +171,7 @@ def _Design_add_blackbox_models(
                 "blackbox",
                 "-setattr",
                 "keep_hierarchy",
+                "-unit_delay",
                 model,
             )
         else:

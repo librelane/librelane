@@ -120,14 +120,6 @@ built with.
 
 ### Using non-Ciel PDKs
 
-```{note}
-It is highly recommended to use LibreLane 3.0 from the `dev` branch if you're
-porting new PDKs for use with LibreLane.
-
-LibreLane 2.4, the current version as of the time of writing, makes a number
-of assumptions favoring the Open PDKs distributed using Ciel.
-```
-
 If you want to use PDKs without Ciel (built manually), you will need to pass
 this flag:
 

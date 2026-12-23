@@ -11,12 +11,12 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import re
+import sys
+
 import odb
 
-import re
-from typing import List
-
-from reader import click_odb, click
+from reader import click, click_odb
 
 
 def get_pin_name(pin: odb.dbITerm):
@@ -27,7 +27,7 @@ def get_pin_name(pin: odb.dbITerm):
     return f"{cell_name}/{master_pin_name}"
 
 
-def get_sinks_terms(net: odb.dbNet) -> List[odb.dbITerm]:
+def get_sinks_terms(net: odb.dbNet) -> list[odb.dbITerm]:
     sinks = []
     for it in net.getITerms():
         cell = it.getInst()
@@ -45,7 +45,7 @@ def get_sinks_terms(net: odb.dbNet) -> List[odb.dbITerm]:
     return sinks
 
 
-def get_drivers(net: odb.dbNet) -> List[odb.dbInst]:
+def get_drivers(net: odb.dbNet) -> list[odb.dbInst]:
     drivers = []
     for it in net.getITerms():
         cell = it.getInst()
@@ -109,10 +109,10 @@ def remove_buffers(reader, rx_str):
 
             if len(drivers) > 1:
                 print(f"Net {net_name} is driven by multiple cells.")
-                exit(1)
+                sys.exit(1)
             elif len(drivers) == 0:
-                print(f"Net {net_name} is not driven by any cell..")
-                exit(1)
+                print(f"Net {net_name} is not driven by any cell.")
+                sys.exit(1)
 
             buffer = drivers[0]
             buffer_name = drivers[0].getName()
@@ -147,7 +147,7 @@ def remove_buffers(reader, rx_str):
             # sink with ITerms in case of things like output ports for example.
             buffer_input_driver = get_drivers(input_net)[0]
             _, bid_outputs = get_io(buffer_input_driver)
-            (bid_iterm, _) = bid_outputs[0]
+            bid_iterm, _ = bid_outputs[0]
             bid_iterm.connect(output_net)
             print(
                 f"  * Connected buffer output({output_net.getConstName()}) to {get_pin_name(bid_iterm)}."

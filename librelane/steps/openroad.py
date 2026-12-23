@@ -17,11 +17,11 @@
 # limitations under the License.
 import io
 import os
-import re
-import json
-import subprocess
-import textwrap
 import pathlib
+import re
+import shlex
+import subprocess
+import sys
 from abc import abstractmethod
 from base64 import b64encode
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -32,36 +32,35 @@ from glob import glob
 from math import inf
 from typing import (
     Any,
-    Dict,
-    List,
+    ClassVar,
     Literal,
-    Optional,
-    Set,
-    Tuple,
     TypeAlias,
-    Union,
 )
 
 import rich
 import rich.table
-import yaml
 
 from ..common import (
-    Path,
-    Filter,
-    TclUtils,
     DRC as DRCObject,
+)
+from ..common import (
+    Filter,
+    Path,
+    TclUtils,
     _get_process_limit,
     aggregate_metrics,
     get_script_dir,
     mkdirp,
+    parse_metric_modifiers,
     process_list_file,
 )
+from ..common.serialize import json_loadp
 from ..config import Macro, Variable
 from ..config.flow import option_variables
 from ..logging import console, debug, info, options, verbose
 from ..state import DesignFormat, State
-from .common_variables import (
+from .common import (
+    PythonLaunchInfo,
     dpl_variables,
     grt_variables,
     io_layer_variables,
@@ -102,7 +101,7 @@ def old_to_new_tracks(old_tracks: str) -> str:
     >>> old_to_new_tracks(EXAMPLE_INPUT)
     'make_tracks li1 -x_offset 0.23 -x_pitch 0.46 -y_offset 0.17 -y_pitch 0.34\\nmake_tracks met1 -x_offset 0.17 -x_pitch 0.34 -y_offset 0.17 -y_pitch 0.34\\nmake_tracks met2 -x_offset 0.23 -x_pitch 0.46 -y_offset 0.23 -y_pitch 0.46\\nmake_tracks met3 -x_offset 0.34 -x_pitch 0.68 -y_offset 0.34 -y_pitch 0.68\\nmake_tracks met4 -x_offset 0.46 -x_pitch 0.92 -y_offset 0.46 -y_pitch 0.92\\nmake_tracks met5 -x_offset 1.70 -x_pitch 3.40 -y_offset 1.70 -y_pitch 3.40\\n'
     """
-    layers: Dict[str, Dict[str, Tuple[str, str]]] = {}
+    layers: dict[str, dict[str, tuple[str, str]]] = {}
 
     for line in old_tracks.splitlines():
         if line.strip() == "":
@@ -162,20 +161,20 @@ class CheckSDCFiles(Step):
     config_vars = [
         Variable(
             "PNR_SDC_FILE",
-            Optional[Path],
+            Path | None,
             "Specifies the SDC file used during all implementation (PnR) steps",
         ),
         Variable(
             "SIGNOFF_SDC_FILE",
-            Optional[Path],
+            Path | None,
             "Specifies the SDC file for STA during signoff",
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
-        default_sdc_file = [
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
+        default_sdc_file = next(
             var for var in option_variables if var.name == "FALLBACK_SDC"
-        ][0]
+        )
         assert default_sdc_file is not None
 
         is_generic_fallback = default_sdc_file.default
@@ -203,12 +202,12 @@ class OpenROADStep(TclStep):
 
     output_processors = [OpenROADOutputProcessor, DefaultOutputProcessor]
 
-    alerts: Optional[List[OpenROADAlert]] = None
+    alerts: list[OpenROADAlert] | None = None
 
     config_vars = [
         Variable(
             "PNR_CORNERS",
-            Optional[List[str]],
+            list[str] | None,
             "A list of fully-qualified IPVT corners to use during PnR. If unspecified, the value for `STA_CORNERS` from the PDK will be used.",
             pdk=True,
         ),
@@ -220,7 +219,7 @@ class OpenROADStep(TclStep):
         ),
         Variable(
             "LAYERS_RC",
-            Optional[Dict[str, Dict[str, Dict[str, Decimal]]]],
+            dict[str, dict[str, dict[str, Decimal]]] | None,
             "Used during PNR steps, Specific custom resistance and capacitance values for metal layers."
             + " For each IPVT corner, a mapping for each metal layer is provided."
             + " Each mapping describes custom resistance and capacitance values."
@@ -230,7 +229,7 @@ class OpenROADStep(TclStep):
         ),
         Variable(
             "VIAS_R",
-            Optional[Dict[str, Dict[str, Dict[str, Decimal]]]],
+            dict[str, dict[str, dict[str, Decimal]]] | None,
             "Used during PNR steps, Specific custom resistance values for via layers."
             + " For each IPVT corner, a mapping for each via layer is provided."
             + " Each mapping describes custom resistance values."
@@ -240,7 +239,7 @@ class OpenROADStep(TclStep):
         ),
         Variable(
             "SIGNAL_WIRE_RC_LAYERS",
-            Optional[List[str]],
+            list[str] | None,
             "Sets estimated signal wire RC values to the average of these layers'. If you provide more than two, the averages are grouped by preferred routing direction and you must provide at least one layer for each routing direction.",
             pdk=True,
             deprecated_names=[
@@ -250,7 +249,7 @@ class OpenROADStep(TclStep):
         ),
         Variable(
             "CLOCK_WIRE_RC_LAYERS",
-            Optional[List[str]],
+            list[str] | None,
             "Sets estimated clock wire RC values to the average of these layers'. If you provide more than two, the averages are grouped by preferred routing direction and you must provide at least one layer for each routing direction.",
             pdk=True,
             deprecated_names=[("CLOCK_WIRE_RC_LAYER", lambda x: [x])],
@@ -264,7 +263,7 @@ class OpenROADStep(TclStep):
         ),
         Variable(
             "PDN_MACRO_CONNECTIONS",
-            Optional[List[str]],
+            list[str] | None,
             "Specifies explicit power connections of internal macros to the top level power grid, in the format: regex matching macro instance names, power domain vdd and ground net names, and macro vdd and ground pin names `<instance_name_rx> <vdd_net> <gnd_net> <vdd_pin> <gnd_pin>`.",
             deprecated_names=[("FP_PDN_MACRO_HOOKS", pdn_macro_migrator)],
         ),
@@ -277,12 +276,12 @@ class OpenROADStep(TclStep):
         ),
         Variable(
             "PNR_SDC_FILE",
-            Optional[Path],
+            Path | None,
             "Specifies the SDC file used during all implementation (PnR) steps",
         ),
         Variable(
             "STA_EXTRA_CORNER_TCL_FILE",
-            Optional[Path],
+            Path | None,
             "Experimental: specifies a additional configuration .tcl file to be called during (PnR) steps.",
         ),
         Variable(
@@ -290,6 +289,13 @@ class OpenROADStep(TclStep):
             bool,
             "Cull duplicate IPVT corners during PNR, i.e. corners that share the same set of lib files and values for LAYERS_RC and VIAS_R as another corner are not considered outside of STA.",
             default=False,
+        ),
+        Variable(
+            "OPENROAD_THREADS",
+            int | None,
+            "The number of threads OpenROAD may use. If unset, this will be equal to the machine's thread count by default.",
+            default=None,
+            deprecated_names=["DRT_THREADS", "ROUTING_CORES"],
         ),
     ]
 
@@ -302,11 +308,14 @@ class OpenROADStep(TclStep):
         pass
 
     def on_alert(self, alert: OpenROADAlert) -> OpenROADAlert:
-        if alert.code in [
-            "ORD-0039",  # .openroad ignored with -python
-            "ODB-0220",  # lef parsing/NOWIREEXTENSIONATPIN statement is obsolete in version 5.6 or later.
-            "STA-1256",  # table template \w+ not found
-        ]:
+        if (
+            alert.code
+            in [
+                "ORD-0039",  # .openroad ignored with -python
+                "ODB-0220",  # lef parsing/NOWIREEXTENSIONATPIN statement is obsolete in version 5.6 or later.
+                "STA-1256",  # table template \w+ not found
+            ]
+        ):
             return alert
         if alert.cls == "error":
             self.err(str(alert), extra={"key": alert.code})
@@ -317,26 +326,25 @@ class OpenROADStep(TclStep):
     def prepare_env(self, env: dict, state: State) -> dict:
         env = super().prepare_env(env, state)
 
-        lib_list = self.toolbox.filter_views(self.config, self.config["LIB"])
-        if pad_libs := self.config.get("PAD_LIBS"):
-            lib_list += self.toolbox.filter_views(self.config, pad_libs)
+        lib_list = self.toolbox.filter_views(self.config, self.config["CELL_LIBS"])
+        lib_list += self.toolbox.filter_views(self.config, self.config["PAD_LIBS"])
         lib_list += self.toolbox.get_macro_views(self.config, DesignFormat.LIB)
 
         env["_SDC_IN"] = self.config["PNR_SDC_FILE"] or self.config["FALLBACK_SDC"]
-        env["_PNR_LIBS"] = TclStep.value_to_tcl(lib_list)
-        env["_MACRO_LIBS"] = TclStep.value_to_tcl(
+        env["_PNR_LIBS"] = TclUtils.value_to_tcl(lib_list)
+        env["_MACRO_LIBS"] = TclUtils.value_to_tcl(
             self.toolbox.get_macro_views(self.config, DesignFormat.LIB)
         )
         if self.config["STA_EXTRA_CORNER_TCL_FILE"]:
             env["_EXTRA_CORNER_TCL_FILE"] = self.config["STA_EXTRA_CORNER_TCL_FILE"]
 
-        excluded_cells: Set[str] = set(self.config["EXTRA_EXCLUDED_CELLS"] or [])
+        excluded_cells: set[str] = set(self.config["EXTRA_EXCLUDED_CELLS"] or [])
         excluded_cells.update(process_list_file(self.config["PNR_EXCLUDED_CELL_FILE"]))
         env["_PNR_EXCLUDED_CELLS"] = TclUtils.join(excluded_cells)
 
         return env
 
-    def run(self, state_in, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         """
         The `run()` override for the OpenROADStep class handles two things:
 
@@ -350,16 +358,16 @@ class OpenROADStep(TclStep):
         kwargs, env = self.extract_env(kwargs)
         env = self.prepare_env(env, state_in)
 
-        corners: List[str] = self.config["PNR_CORNERS"] or [
+        corners: list[str] = self.config["PNR_CORNERS"] or [
             self.config["DEFAULT_CORNER"]
         ]
 
         @dataclass
         class IPVTCorner:
             name: str
-            libs: List[Path]
-            layers_rc: Optional[Dict[str, Dict[str, Decimal]]]
-            vias_r: Optional[Dict[str, Dict[str, Decimal]]]
+            libs: list[Path]
+            layers_rc: dict[str, dict[str, Decimal]] | None
+            vias_r: dict[str, dict[str, Decimal]] | None
 
             def __eq__(self, other):
                 if not isinstance(other, IPVTCorner):
@@ -374,24 +382,20 @@ class OpenROADStep(TclStep):
                 return hash(
                     (
                         frozenset([str(lib) for lib in self.libs]),
-                        TclStep.value_to_tcl(self.layers_rc),
-                        TclStep.value_to_tcl(self.vias_r),
+                        TclUtils.value_to_tcl(self.layers_rc),
+                        TclUtils.value_to_tcl(self.vias_r),
                     )
                 )
 
         if "corners" in kwargs:
             corners = kwargs.pop("corners")
             debug(f"Corners Override {corners}")
-
-        count = 0
         ipvt_corners = {}
         for corner in corners:
             _, libs, _, _ = self.toolbox.get_timing_files_categorized(
                 self.config, corner
             )
             ipvt_corners[corner] = IPVTCorner(corner, libs, None, None)
-            # debug(f"Liberty files for '{corner}' added: {libs}")
-            count += 1
 
         check = False
         if "check" in kwargs:
@@ -425,7 +429,7 @@ class OpenROADStep(TclStep):
             if vias_r is not None:
                 for via, rc in vias_r.items():
                     res = rc["res"]
-                    env[f"_VIA_R_{count}"] = TclStep.value_to_tcl(
+                    env[f"_VIA_R_{count}"] = TclUtils.value_to_tcl(
                         [corner_name, via, res]
                     )
                     count += 1
@@ -436,17 +440,15 @@ class OpenROADStep(TclStep):
                 for layer, rc in layers_rc.items():
                     res = rc["res"]
                     cap = rc["cap"]
-                    env[f"_LAYER_RC_{count}"] = TclStep.value_to_tcl(
+                    env[f"_LAYER_RC_{count}"] = TclUtils.value_to_tcl(
                         [corner_name, layer, res, cap]
                     )
                     count += 1
 
-        count = 0
-        for corner_name in filtered_ipvt_corners_names_sorted:
-            env[f"_LIB_CORNER_{count}"] = TclStep.value_to_tcl(
+        for i, corner_name in enumerate(filtered_ipvt_corners_names_sorted):
+            env[f"_LIB_CORNER_{i}"] = TclUtils.value_to_tcl(
                 [corner_name] + ipvt_corners[corner_name].libs
             )
-            count += 1
 
         command = self.get_command()
 
@@ -475,7 +477,7 @@ class OpenROADStep(TclStep):
             error_strings = [
                 str(alert) for alert in self.alerts if alert.cls == "error"
             ]
-            if len(error_strings):
+            if error_strings:
                 error_string = "\n".join(error_strings)
                 raise StepError(
                     f"{self.id} failed with the following errors:\n{error_string}"
@@ -484,19 +486,19 @@ class OpenROADStep(TclStep):
                 step_exception_message = f"{self.id} failed with an unexpected error."
                 log_path = self.get_log_path()
                 if os.path.isfile(log_path):
-                    step_exception_message += f" Please check {repr(os.path.relpath(log_path))} and unless you wrote the step yourself, file an issue.\n"
-                    with open(log_path, "r", encoding="utf8") as f:
+                    step_exception_message += f" Please check {os.path.relpath(log_path)!r} and unless you wrote the step yourself, file an issue.\n"
+                    with open(log_path, encoding="utf8") as f:
                         last_n_lines = f.readlines()[-10:]
                         step_exception_message += f"Last {len(last_n_lines)} lines:\n"
                         for line in last_n_lines:
                             step_exception_message += "\t" + line
                 else:
-                    step_exception_message += f" Please check the logs in {repr(self.step_dir)} and unless you wrote the step yourself, file an issue."
+                    step_exception_message += f" Please check the logs in {self.step_dir!r} and unless you wrote the step yourself, file an issue."
                 raise StepException(step_exception_message)
         # 2. Metrics
         metrics_path = os.path.join(self.step_dir, "or_metrics_out.json")
         if os.path.exists(metrics_path):
-            or_metrics_out = json.loads(open(metrics_path).read(), parse_float=Decimal)
+            or_metrics_out: dict = json_loadp(metrics_path)  # type: ignore
             for key, value in or_metrics_out.items():
                 if value == "Infinity":
                     or_metrics_out[key] = inf
@@ -508,18 +510,71 @@ class OpenROADStep(TclStep):
 
         return views_updates, metric_updates_with_aggregates
 
-    def get_command(self) -> List[str]:
+    _python_launch_info_cached: ClassVar[PythonLaunchInfo | None] = None
+
+    @classmethod
+    def get_python_launch_info(Self) -> PythonLaunchInfo:
+        if Self._python_launch_info_cached is not None:
+            return Self._python_launch_info_cached
+        # top priority: OR binary likely doesn't have requisite libraries
+        tried = []
+        last_cmd = [
+            sys.executable,
+            "-c",
+            "import odb",
+        ]
+        python_exec_test = subprocess.call(
+            last_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if python_exec_test == 0:
+            Self._python_launch_info_cached = PythonLaunchInfo((sys.executable,), False)
+            return Self._python_launch_info_cached
+
+        tried.append(shlex.join(last_cmd))
+
+        # built-in interpreter:
+        # will not work at all for Bazel-built versions of OpenROAD
+        or_bin = Self.get_openroad_path()
+        or_launch = (or_bin, "-exit", "-no_splash", "-python")
+        last_cmd = [*or_launch, "-c", "import odb"]
+        try:
+            native_exec_test = subprocess.call(
+                last_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf8",
+            )
+            if native_exec_test == 0:
+                Self._python_launch_info_cached = PythonLaunchInfo(or_launch, True)
+                return Self._python_launch_info_cached
+        except FileNotFoundError:
+            pass
+
+        tried.append(shlex.join(last_cmd))
+
+        msg = "\n* ".join(
+            ("Failed to run Python scripts using OpenROAD. Tried:", *tried)
+        )
+        raise StepException(msg)
+
+    def get_command(self) -> list[str]:
         metrics_path = os.path.join(self.step_dir, "or_metrics_out.json")
+        threads = str(self.config["OPENROAD_THREADS"] or _get_process_limit())
+        verbose(f"OpenROAD will use {threads} threads")
         return [
             self.get_openroad_path(),
             ("-gui" if os.getenv("_OPENROAD_GUI", "0") == "1" else "-exit"),
+            "-threads",
+            threads,
             "-no_splash",
             "-metrics",
             metrics_path,
             self.get_script_path(),
         ]
 
-    def layout_preview(self) -> Optional[str]:
+    def layout_preview(self) -> str | None:
         if self.state_out is None:
             return None
 
@@ -556,18 +611,18 @@ class STAMidPNR(OpenROADStep):
 class OpenSTAStep(OpenROADStep):
     @dataclass(frozen=True)
     class CornerFileList:
-        libs: Tuple[str, ...]
-        netlists: Tuple[str, ...]
-        spefs: Tuple[Tuple[str, str], ...]
-        extra_spefs_backcompat: Optional[Tuple[Tuple[str, str], ...]] = None
-        current_corner_spef: Optional[str] = None
+        libs: tuple[str, ...]
+        netlists: tuple[str, ...]
+        spefs: tuple[tuple[str, str], ...]
+        extra_spefs_backcompat: tuple[tuple[str, str], ...] | None = None
+        current_corner_spef: str | None = None
 
-        def set_env(self, env: Dict[str, Any]):
-            env["_CURRENT_CORNER_LIBS"] = TclStep.value_to_tcl(self.libs)
-            env["_CURRENT_CORNER_NETLISTS"] = TclStep.value_to_tcl(self.netlists)
-            env["_CURRENT_CORNER_SPEFS"] = TclStep.value_to_tcl(self.spefs)
+        def set_env(self, env: dict[str, Any]):
+            env["_CURRENT_CORNER_LIBS"] = TclUtils.value_to_tcl(self.libs)
+            env["_CURRENT_CORNER_NETLISTS"] = TclUtils.value_to_tcl(self.netlists)
+            env["_CURRENT_CORNER_SPEFS"] = TclUtils.value_to_tcl(self.spefs)
             if self.extra_spefs_backcompat is not None:
-                env["_CURRENT_CORNER_EXTRA_SPEFS_BACKCOMPAT"] = TclStep.value_to_tcl(
+                env["_CURRENT_CORNER_EXTRA_SPEFS_BACKCOMPAT"] = TclUtils.value_to_tcl(
                     self.extra_spefs_backcompat
                 )
             if self.current_corner_spef is not None:
@@ -575,17 +630,17 @@ class OpenSTAStep(OpenROADStep):
 
     inputs = [DesignFormat.NETLIST]
 
-    def get_command(self) -> List[str]:
+    def get_command(self) -> list[str]:
         return ["sta", "-no_splash", "-exit", self.get_script_path()]
 
-    def layout_preview(self) -> Optional[str]:
+    def layout_preview(self) -> str | None:
         return None
 
     def _get_corner_files(
         self: Step,
-        timing_corner: Optional[str] = None,
+        timing_corner: str | None = None,
         prioritize_nl: bool = False,
-    ) -> Tuple[str, CornerFileList]:
+    ) -> tuple[str, CornerFileList]:
         (
             timing_corner,
             libs,
@@ -687,9 +742,9 @@ class CheckMacroInstances(OpenSTAStep):
             get_script_dir(), "openroad", "sta", "check_macro_instances.tcl"
         )
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
-        macros: Optional[Dict[str, Macro]] = self.config["MACROS"]
+        macros: dict[str, Macro] | None = self.config["MACROS"]
         if macros is None:
             info("No macros found, skipping instance check…")
             return {}, {}
@@ -721,17 +776,17 @@ class MultiCornerSTA(OpenSTAStep):
         ),
         Variable(
             "STA_MAX_VIOLATOR_COUNT",
-            Optional[int],
+            int | None,
             "Maximum number of violators to list in violator_list.rpt",
         ),
         Variable(
             "EXTRA_SPEFS",
-            Optional[List[Union[str, Path]]],
+            list[str | Path] | None,
             "A variable that only exists for backwards compatibility with LibreLane <2.0.0 and should not be used by new designs.",
         ),
         Variable(
             "STA_THREADS",
-            Optional[int],
+            int | None,
             "The maximum number of STA corners to run in parallel. If unset, this will be equal to your machine's thread count.",
         ),
     ]
@@ -742,10 +797,10 @@ class MultiCornerSTA(OpenSTAStep):
     def run_corner(
         self,
         state_in: State,
-        current_env: Dict[str, Any],
+        current_env: dict[str, Any],
         corner: str,
         corner_dir: str,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         info(f"Starting STA for the {corner} timing corner…")
         current_env["_CURRENT_CORNER_NAME"] = corner
         log_path = os.path.join(corner_dir, "sta.log")
@@ -764,11 +819,11 @@ class MultiCornerSTA(OpenSTAStep):
             info(f"Finished STA for the {corner} timing corner.")
         except subprocess.CalledProcessError as e:
             self.err(f"Failed STA for the {corner} timing corner:")
-            raise e
+            raise e from None
 
         return generated_metrics
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         env = self.prepare_env(env, state_in)
 
@@ -776,9 +831,9 @@ class MultiCornerSTA(OpenSTAStep):
             max_workers=self.config["STA_THREADS"] or _get_process_limit()
         )
 
-        futures: Dict[str, Future[MetricsUpdate]] = {}
-        files_so_far: Dict[OpenSTAStep.CornerFileList, str] = {}
-        corners_used: Set[str] = set()
+        futures: dict[str, Future[MetricsUpdate]] = {}
+        files_so_far: dict[OpenSTAStep.CornerFileList, str] = {}
+        corners_used: set[str] = set()
         for corner in self.config["STA_CORNERS"]:
             _, file_list = self._get_corner_files(
                 corner, prioritize_nl=self.config["STA_MACRO_PRIORITIZE_NL"]
@@ -811,7 +866,7 @@ class MultiCornerSTA(OpenSTAStep):
 
         metric_updates_with_aggregates = aggregate_metrics(metrics_updates)
 
-        def format_count(count: Optional[Union[int, float, Decimal]]) -> str:
+        def format_count(count: float | Decimal | None) -> str:
             if count is None:
                 return "[gray]?"
             count = int(count)
@@ -820,32 +875,33 @@ class MultiCornerSTA(OpenSTAStep):
             else:
                 return f"[red]{count}"
 
-        def format_slack(slack: Optional[Union[int, float, Decimal]]) -> str:
-            if slack is None:
+        def format_value(value: float | Decimal | None) -> str:
+            if value is None:
                 return "[gray]?"
-            if slack == float(inf):
+            if value == float(inf):
                 return "[gray]N/A"
-            slack = round(float(slack), 4)
-            formatted_slack = f"{slack:.4f}"
-            if slack < 0:
-                return f"[red]{formatted_slack}"
+            value = round(float(value), 4)
+            formatted_value = f"{value:.4f}"
+            if value < 0:
+                return f"[red]{formatted_value}"
             else:
-                return f"[green]{formatted_slack}"
+                return f"[green]{formatted_value}"
 
+        # Slack Table
         table = rich.table.Table()
         table.add_column("Corner/Group", width=20)
-        table.add_column("Hold Worst Slack")
-        table.add_column("Reg to Reg Paths")
+        table.add_column("Hold WS")
+        table.add_column("← Reg-to-Reg")
         table.add_column("Hold TNS")
-        table.add_column("Hold Vio Count")
-        table.add_column("of which reg to reg")
-        table.add_column("Setup Worst Slack")
-        table.add_column("Reg to Reg Paths")
+        table.add_column("Hold Vios")
+        table.add_column("← Reg-to-Reg")
+        table.add_column("Setup WS")
+        table.add_column("← Reg-to-Reg")
         table.add_column("Setup TNS")
-        table.add_column("Setup Vio Count")
-        table.add_column("of which reg to reg")
-        table.add_column("Max Cap Violations")
-        table.add_column("Max Slew Violations")
+        table.add_column("Setup Vios")
+        table.add_column("← Reg-to-Reg")
+        table.add_column("Max Cap Vios")
+        table.add_column("Max Slew Vios")
         for corner in ["Overall"] + self.config["STA_CORNERS"]:
             modifier = ""
             if corner != "Overall":
@@ -867,7 +923,7 @@ class MultiCornerSTA(OpenSTAStep):
                 "design__max_cap_violation__count",
                 "design__max_slew_violation__count",
             ]:
-                formatter = format_count if metric.endswith("count") else format_slack
+                formatter = format_count if metric.endswith("count") else format_value
                 row.append(
                     formatter(metric_updates_with_aggregates.get(f"{metric}{modifier}"))
                 )
@@ -875,11 +931,69 @@ class MultiCornerSTA(OpenSTAStep):
 
         if not options.get_condensed_mode():
             console.print(table)
-        file_console = rich.console.Console(
-            file=open(os.path.join(self.step_dir, "summary.rpt"), "w", encoding="utf8"),
-            width=160,
+        with open(
+            os.path.join(self.step_dir, "summary.rpt"), "w", encoding="utf8"
+        ) as f:
+            file_console = rich.console.Console(
+                file=f,
+                width=160,
+            )
+            file_console.print(table)
+
+        # fmax table
+        fmax_by_corner_by_clock: dict[str, dict[str, Decimal]] = {}
+        for metric, value in metric_updates_with_aggregates.items():
+            if not metric.startswith("timing__clock__fmax"):
+                continue
+            _, metric_modifiers = parse_metric_modifiers(metric)
+            if "clock" not in metric_modifiers:
+                continue
+            clock_name = metric_modifiers["clock"]
+            fmax_by_corner_by_clock.setdefault(clock_name, {})
+            if "corner" not in metric_modifiers:
+                fmax_by_corner_by_clock[clock_name]["Overall"] = value
+                continue
+            fmax_by_corner_by_clock[clock_name][metric_modifiers["corner"]] = value
+
+        table = rich.table.Table()
+        table.add_column("Corner/Clock Name", width=20)
+        for clock in fmax_by_corner_by_clock:
+            table.add_column(clock)
+
+        for corner in filter(lambda c: c in corners_used, self.config["STA_CORNERS"]):
+            table.add_row(
+                corner,
+                *tuple(
+                    format_value(clock[corner])
+                    for clock in fmax_by_corner_by_clock.values()
+                ),
+            )
+        table.add_row(
+            "Worst Corner",
+            *tuple(
+                format_value(min(clock.values()))
+                for clock in fmax_by_corner_by_clock.values()
+            ),
         )
-        file_console.print(table)
+        table.add_row(
+            "Best Corner",
+            *tuple(
+                format_value(max(clock.values()))
+                for clock in fmax_by_corner_by_clock.values()
+            ),
+        )
+
+        if not options.get_condensed_mode():
+            console.print("[black][bold]Possible Clock Frequencies[/black][/bold]")
+            console.print(table)
+        with open(
+            os.path.join(self.step_dir, "frequencies.rpt"), "w", encoding="utf8"
+        ) as f:
+            file_console = rich.console.Console(
+                file=f,
+                width=160,
+            )
+            file_console.print(table)
 
         return {}, metric_updates_with_aggregates
 
@@ -903,18 +1017,18 @@ class STAPrePNR(MultiCornerSTA):
     name = "STA (Pre-PnR)"
     long_name = "Static Timing Analysis (Pre-PnR)"
 
-    def prepare_env(self, env: Dict, state: State) -> Dict:
+    def prepare_env(self, env: dict, state: State) -> dict:
         env = super().prepare_env(env, state)
         env["OPENLANE_SDC_IDEAL_CLOCKS"] = "1"
         return env
 
     def run_corner(
-        self, state_in: State, current_env: Dict[str, Any], corner: str, corner_dir: str
-    ) -> Dict[str, Any]:
+        self, state_in: State, current_env: dict[str, Any], corner: str, corner_dir: str
+    ) -> dict[str, Any]:
         current_env["_SDF_SAVE_DIR"] = corner_dir
         return super().run_corner(state_in, current_env, corner, corner_dir)
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         views_updates, metrics_updates = super().run(state_in, **kwargs)
 
         sdf_dict = state_in.get(DesignFormat.SDF, {})
@@ -956,7 +1070,7 @@ class STAPostPNR(STAPrePNR):
     config_vars = STAPrePNR.config_vars + [
         Variable(
             "SIGNOFF_SDC_FILE",
-            Optional[Path],
+            Path | None,
             "Specifies the SDC file for STA during signoff",
         ),
     ]
@@ -978,7 +1092,7 @@ class STAPostPNR(STAPrePNR):
         self,
         corner: str,
         corner_dir: str,
-        env: Dict,
+        env: dict,
         checks_report: str,
         odb_design: str,
     ):
@@ -1002,12 +1116,7 @@ class STAPostPNR(STAPrePNR):
                 lefs.append(lef)
         metrics_path = os.path.join(corner_dir, "filter_unannotated_metrics.json")
         filter_unannotated_cmd = [
-            self.get_openroad_path(),
-            "-exit",
-            "-no_splash",
-            "-metrics",
-            metrics_path,
-            "-python",
+            *self.get_python_launch_info().args,
             os.path.join(get_script_dir(), "odbpy", "filter_unannotated.py"),
             "--corner",
             corner,
@@ -1027,7 +1136,7 @@ class STAPostPNR(STAPrePNR):
         generated_metrics = subprocess_result["generated_metrics"]
 
         if os.path.exists(metrics_path):
-            or_metrics_out = json.loads(open(metrics_path).read())
+            or_metrics_out = json_loadp(metrics_path)
             generated_metrics.update(or_metrics_out)
 
         return generated_metrics
@@ -1035,7 +1144,7 @@ class STAPostPNR(STAPrePNR):
     def run_corner(
         self,
         state_in: State,
-        current_env: Dict[str, Any],
+        current_env: dict[str, Any],
         corner: str,
         corner_dir: str,
     ) -> MetricsUpdate:
@@ -1055,10 +1164,10 @@ class STAPostPNR(STAPrePNR):
                 self.err(
                     f"Failed filtering unannotated nets for the {corner} timing corner."
                 )
-                raise e
+                raise e from None
         return {**metrics_updates, **filter_unannotated_metrics}
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         views_updates, metrics_updates = super().run(state_in, **kwargs)
         lib_dict = state_in.get(DesignFormat.LIB, {})
         if not isinstance(lib_dict, dict):
@@ -1093,7 +1202,7 @@ class Floorplan(OpenROADStep):
     config_vars = OpenROADStep.config_vars + [
         Variable(
             "FP_FLIP_SITES",
-            Optional[List[str]],
+            list[str] | None,
             "Flip these sites vertically. Useful in niche alignment scenarios where single-height cells have ground at the south side and double-height cells have power at the south side, causing a short. In that situation, flipping the sites for single-height cells resolves the issue.",
             pdk=True,
         ),
@@ -1125,19 +1234,19 @@ class Floorplan(OpenROADStep):
         ),
         Variable(
             "FP_OBSTRUCTIONS",
-            Optional[List[Tuple[Decimal, Decimal, Decimal, Decimal]]],
+            list[tuple[Decimal, Decimal, Decimal, Decimal]] | None,
             "Obstructions applied at floorplanning stage. Placement sites are never generated at these locations, which guarantees that it will remain empty throughout the entire flow.",
             units="µm",
         ),
         Variable(
             "PL_SOFT_OBSTRUCTIONS",
-            Optional[List[Tuple[Decimal, Decimal, Decimal, Decimal]]],
+            list[tuple[Decimal, Decimal, Decimal, Decimal]] | None,
             "Soft placement blockages applied at the floorplanning stage. Areas that are soft-blocked will not be used by the initial placer, however, later phases such as buffer insertion or clock tree synthesis are still allowed to place cells in this area.",
             units="µm",
         ),
         Variable(
             "CORE_AREA",
-            Optional[Tuple[Decimal, Decimal, Decimal, Decimal]],
+            tuple[Decimal, Decimal, Decimal, Decimal] | None,
             "Specifies a core area (i.e. die area minus margins) to be used in floorplanning."
             + " It must be paired with `DIE_AREA`.",
             units="µm",
@@ -1172,7 +1281,7 @@ class Floorplan(OpenROADStep):
         ),
         Variable(
             "EXTRA_SITES",
-            Optional[List[str]],
+            list[str] | None,
             "Explicitly specify sites other than `PLACE_SITE` to create rows for. If the alternate-site standard cells properly declare the `SITE` property, you do not need to provide this explicitly.",
             pdk=True,
         ),
@@ -1186,9 +1295,10 @@ class Floorplan(OpenROADStep):
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "floorplan.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         path = self.config["FP_TRACKS_INFO"]
-        tracks_info_str = open(path).read()
+        with open(path, encoding="utf8") as f:
+            tracks_info_str = f.read()
         tracks_commands = old_to_new_tracks(tracks_info_str)
         new_tracks_info = os.path.join(self.step_dir, "config.tracks")
         with open(new_tracks_info, "w") as f:
@@ -1203,7 +1313,7 @@ PPLMode: TypeAlias = Literal["matching", "annealing", "random_equidistant"]
 
 
 def _validate_io_ppl_mode(
-    variable: Variable, input: PPLMode, warning_list_ref: List[str]
+    variable: Variable, input: PPLMode, warning_list_ref: list[str]
 ):
     if input == "random_equidistant":
         warning_list_ref.append(
@@ -1232,7 +1342,7 @@ class PadRing(OpenROADStep):
         ),
         Variable(
             "PDN_MACRO_CONNECTIONS",
-            Optional[List[str]],
+            list[str] | None,
             "Specifies explicit power connections of internal macros to the top level power grid, in the format: regex matching macro instance names, power domain vdd and ground net names, and macro vdd and ground pin names `<instance_name_rx> <vdd_net> <gnd_net> <vdd_pin> <gnd_pin>`.",
             deprecated_names=[("FP_PDN_MACRO_HOOKS", pdn_macro_migrator)],
         ),
@@ -1245,35 +1355,48 @@ class PadRing(OpenROADStep):
         ),
         Variable(
             "PAD_CFG",
-            Optional[Path],
+            Path | None,
             "A custom pad configuration file. If not provided, the default pad config will be used.",
         ),
         Variable(
             "PAD_SOUTH",
-            Optional[List[str]],
+            list[str] | None,
             "The pad instance names for the south pad row. Order is Y axis ascending, left to right.",
         ),
         Variable(
             "PAD_EAST",
-            Optional[List[str]],
+            list[str] | None,
             "The pad instance names for the east pad row. Order is Y axis ascending, bottom to top.",
         ),
         Variable(
             "PAD_NORTH",
-            Optional[List[str]],
+            list[str] | None,
             "The pad instance names for the north pad row. Order is X axis ascending, left to right.",
         ),
         Variable(
             "PAD_WEST",
-            Optional[List[str]],
+            list[str] | None,
             "The pad instance names for the west pad row. Order is Y axis ascending, bottom to top",
+        ),
+        Variable(
+            "PAD_SPACING_MULTIPLE",
+            Decimal,
+            "The spacing between the pad cells will be a multiple of this value. Please ensure that the remaining space on the sides is divisible by the minimum site width.",
+            default=1,
+            units="µm",
+        ),
+        Variable(
+            "PAD_TRIM_ROWS",
+            bool,
+            "If any of `PAD_[SOUTH|EAST|NORTH|WEST]` is empty, skip io fill for those rows and delete the corners with two neighbouring empty rows.",
+            default=False,
         ),
     ]
 
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "pad.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         if self.config["PAD_CFG"] is None:
             env["PAD_CFG"] = os.path.join(
@@ -1302,7 +1425,7 @@ class IOPlacement(OpenROADStep):
         + [
             Variable(
                 "IO_PIN_CORNER_AVOIDANCE",
-                Optional[Decimal],
+                Decimal | None,
                 "The distance from each corner within which pin placement should be avoided.",
                 units="µm",
             ),
@@ -1316,7 +1439,7 @@ class IOPlacement(OpenROADStep):
             ),
             Variable(
                 "IO_PIN_MIN_DISTANCE",
-                Optional[Decimal],
+                Decimal | None,
                 "The minimum distance between two pins. The unit is microns or routing tracks, depending on whether IO_PIN_MIN_DISTANCE_IN_TRACKS is set. If unspecified by a PDK, OpenROAD will use the length of two routing tracks.",
                 units="µm or routing tracks",
                 pdk=True,
@@ -1324,26 +1447,26 @@ class IOPlacement(OpenROADStep):
             ),
             Variable(
                 "IO_PIN_MIN_DISTANCE_IN_TRACKS",
-                Optional[bool],
+                bool | None,
                 "Setting this variable to true allows IO_PIN_MIN_DISTANCE to be set in number of tracks instead of microns.",
                 pdk=True,
             ),
             Variable(
                 "IO_PIN_ORDER_CFG",
-                Optional[Path],
+                Path | None,
                 "Path to a custom pin configuration file.",
                 deprecated_names=["FP_PIN_ORDER_CFG"],
             ),
             Variable(
                 "IO_EXCLUDE_PIN_REGION",
-                Optional[List[str]],
+                list[str] | None,
                 "List of regions where pins cannot be placed. The regions are strings in the format `{edge}:{interval}` where edge is `top|bottom|left|right` and the interval is either `*` to exclude the entire edge or `{begin}-{end}` to exclude a part of the edge, where `begin` and `end` are either absolute distance values or themselves `*` to denote the very start or end of an edge.",
                 units="µm",
             ),
             # Only used by this step to skip:
             Variable(
                 "FP_DEF_TEMPLATE",
-                Optional[Path],
+                Path | None,
                 "Points to the DEF file to be used as a template.",
             ),
         ]
@@ -1352,7 +1475,7 @@ class IOPlacement(OpenROADStep):
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "ioplacer.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         if self.config["IO_PIN_ORDER_CFG"] is not None:
             info(f"IO_PIN_ORDER_CFG is set. Skipping '{self.id}'…")
             return {}, {}
@@ -1378,7 +1501,7 @@ class TapEndcapInsertion(OpenROADStep):
     config_vars = OpenROADStep.config_vars + [
         Variable(
             "FP_TAPCELL_DIST",
-            Optional[Decimal],
+            Decimal | None,
             "The distance between tap cell columns. Must be specified if WELLTAP_CELL is specified.",
             units="µm",
             pdk=True,
@@ -1430,22 +1553,11 @@ class UnplaceAll(OpenROADStep):
 
 
 def get_psm_error_count(rpt: io.TextIOWrapper) -> int:
-    sio = io.StringIO()
-
-    # Turn almost-YAML into YAML
-    VIO_TYPE_PFX = "violation type: "
+    error_count = 0
     for line in rpt:
-        if line.startswith(VIO_TYPE_PFX):
-            vio_type = line[len(VIO_TYPE_PFX) :].strip()
-            sio.write(f"- type: {vio_type}\n")
-        elif "bbox = " in line:
-            sio.write(f"    {textwrap.dedent(line.replace('bbox = ', '- bbox ='))}")
-        else:
-            sio.write(f"  {textwrap.dedent(line)}")
-
-    sio.seek(0)
-    violations = yaml.load(sio, Loader=yaml.SafeLoader) or []
-    return sum(len(violation["srcs"]) for violation in violations)
+        if "bbox =" in line:
+            error_count += 1
+    return error_count
 
 
 @Step.factory.register()
@@ -1463,22 +1575,49 @@ class GeneratePDN(OpenROADStep):
         + pdn_variables
         + [
             Variable(
+                "FP_MACRO_HORIZONTAL_HALO",
+                Decimal,
+                "Specify the horizontal halo size around macros.",
+                default=10,
+                units="µm",
+                deprecated_names=["FP_TAP_HORIZONTAL_HALO"],
+            ),
+            Variable(
+                "FP_MACRO_VERTICAL_HALO",
+                Decimal,
+                "Specify the vertical halo size around macros.",
+                default=10,
+                units="µm",
+                deprecated_names=["FP_TAP_VERTICAL_HALO"],
+            ),
+            Variable(
                 "PDN_CFG",
-                Optional[Path],
+                Path | None,
                 "A custom PDN configuration file. If not provided, the default PDN config will be used.",
                 deprecated_names=["FP_PDN_CFG"],
-            )
+            ),
         ]
     )
 
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "pdn.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
+        if self.config["PDN_HORIZONTAL_HALO"] > self.config["FP_MACRO_HORIZONTAL_HALO"]:
+            self.warn(
+                f"PDN_HORIZONTAL_HALO ({self.config['PDN_HORIZONTAL_HALO']}) is set higher than FP_MACRO_HORIZONTAL_HALO ({self.config['FP_MACRO_HORIZONTAL_HALO']}). This may cause PDN generation to fail."
+            )
+        if self.config["PDN_VERTICAL_HALO"] > self.config["FP_MACRO_VERTICAL_HALO"]:
+            self.warn(
+                f"PDN_VERTICAL_HALO ({self.config['PDN_VERTICAL_HALO']}) is set higher than FP_MACRO_VERTICAL_HALO ({self.config['FP_MACRO_VERTICAL_HALO']}). This may cause PDN generation to fail."
+            )
         if self.config["PDN_CFG"] is None:
             env["PDN_CFG"] = os.path.join(
-                get_script_dir(), "openroad", "common", "pdn_cfg.tcl"
+                get_script_dir(),
+                "openroad",
+                "common",
+                "pdn_cfg.tcl",
             )
             info(f"'PDN_CFG' not explicitly set, setting it to {env['PDN_CFG']}…")
         views_updates, metrics_updates = super().run(state_in, env=env, **kwargs)
@@ -1487,19 +1626,19 @@ class GeneratePDN(OpenROADStep):
         error_reports = glob(os.path.join(self.step_dir, "*-grid-errors.rpt"))
         for report in error_reports:
             net = os.path.basename(report).split("-", maxsplit=1)[0]
-            no_terminals = any(
-                alert.code == "PSM-0025" and alert.message.startswith(net)
+            count = 1
+            # ensure current net has no PSM-0025 error
+            if all(
+                alert.code != "PSM-0025" or not alert.message.startswith(net)
                 for alert in alerts
-            )
-            if no_terminals:
-                count = 1
-            else:
-                count = get_psm_error_count(open(report, encoding="utf8"))
+            ):
+                with open(report, encoding="utf8") as f:
+                    count = get_psm_error_count(f)
             metrics_updates[f"design__power_grid_violation__count__net:{net}"] = count
 
         metric_updates_with_aggregates = aggregate_metrics(
             metrics_updates,
-            {"design__power_grid_violation__count": (0, lambda x: sum(x))},
+            {"design__power_grid_violation__count": (0, sum)},
         )
 
         return views_updates, metric_updates_with_aggregates
@@ -1513,11 +1652,11 @@ class _GlobalPlacement(OpenROADStep):
         + [
             Variable(
                 "PL_TARGET_DENSITY_PCT",
-                Optional[Decimal],
+                Decimal | None,
                 "The desired placement density of cells. If not specified, the value will be equal to (`FP_CORE_UTIL` + 5 * `GPL_CELL_PADDING` + 10).",
                 units="%",
                 deprecated_names=[
-                    ("PL_TARGET_DENSITY", lambda d: Decimal(d) * Decimal("100"))
+                    ("PL_TARGET_DENSITY", lambda d: Decimal(d) * Decimal(100))
                 ],
             ),
             Variable(
@@ -1536,12 +1675,12 @@ class _GlobalPlacement(OpenROADStep):
             ),
             Variable(
                 "PL_MIN_PHI_COEFFICIENT",
-                Optional[Decimal],
+                Decimal | None,
                 "Sets a lower bound on the µ_k variable in the GPL algorithm. Useful if global placement diverges. See https://openroad.readthedocs.io/en/latest/main/src/gpl/README.html",
             ),
             Variable(
                 "PL_MAX_PHI_COEFFICIENT",
-                Optional[Decimal],
+                Decimal | None,
                 "Sets a upper bound on the µ_k variable in the GPL algorithm. Useful if global placement diverges.See https://openroad.readthedocs.io/en/latest/main/src/gpl/README.html",
             ),
             Variable(
@@ -1560,16 +1699,39 @@ class _GlobalPlacement(OpenROADStep):
             ),
             Variable(
                 "PL_KEEP_RESIZE_BELOW_OVERFLOW",
-                Optional[Decimal],
+                Decimal | None,
                 "Only applicable when PL_TIMING_DRIVEN is enabled. When the overflow is below the set value, timing-driven iterations will retain the resizer changes instead of reverting them. Allowed values are 0 to 1. If not set, a nonzero default value from OpenROAD will be used",
+            ),
+            Variable(
+                "PL_GENERATE_GIF",
+                bool,
+                "Launch OpenROAD in GUI mode and run global placement with debug enabled and capture the floorplan's evolution at each placement iteration. After capture all images will be combined together to generate a gif placed in the `render` folder of the step.",
+                default=False,
+            ),
+            Variable(
+                "PL_GENERATE_GIF_PAUSE",
+                int,
+                "Number of global placement iterations to run before pausing. This is used to inspect placement progress. By default is set to a large enough value such that no pausing will occur.",
+                units="gpl_iter",
+                default=100000,
             ),
         ]
     )
 
+    def get_command(self) -> list[str]:
+        cmd: list = super().get_command()
+        if self.config["PL_GENERATE_GIF"]:
+            if "-gui" not in cmd:
+                mode_options = "-gui"
+            if "-exit" not in cmd and os.getenv("_OPENROAD_GUI", "0") == "0":
+                mode_options = mode_options + "-exit"
+            cmd.insert(cmd.index("openroad") + 1, mode_options)
+        return cmd
+
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "gpl.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         if self.config["PL_TARGET_DENSITY_PCT"] is None:
             util = self.config["FP_CORE_UTIL"]
@@ -1613,7 +1775,7 @@ class GlobalPlacement(_GlobalPlacement):
         ),
         Variable(
             "PL_ROUTABILITY_OVERFLOW_THRESHOLD",
-            Optional[Decimal],
+            Decimal | None,
             "Sets overflow threshold for routability mode.",
         ),
     ]
@@ -1645,18 +1807,18 @@ class GlobalPlacementSkipIO(_GlobalPlacement):
         # Only used by this step to skip:
         Variable(
             "IO_PIN_ORDER_CFG",
-            Optional[Path],
+            Path | None,
             "Path to a custom pin configuration file.",
             deprecated_names=["FP_PIN_ORDER_CFG"],
         ),
         Variable(
             "FP_DEF_TEMPLATE",
-            Optional[Path],
+            Path | None,
             "Points to the DEF file to be used as a template.",
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         if self.config["FP_DEF_TEMPLATE"] is not None:
             info(
@@ -1735,7 +1897,7 @@ class CheckAntennas(OpenROADStep):
         required_ratio = None
         pin = None
         net = None
-        violations: List[AntennaViolation] = []
+        violations: list[AntennaViolation] = []
 
         net_pattern = re.compile(r"\s*Net:\s*(\S+)")
         required_ratio_pattern = re.compile(r"\s*Required ratio:\s+([\d.]+)")
@@ -1743,7 +1905,7 @@ class CheckAntennas(OpenROADStep):
         layer_pattern = re.compile(r"\s*Layer:\s+(\S+)")
         pin_pattern = re.compile(r"\s*Pin:\s+(\S+)")
 
-        with open(report_file, "r") as f:
+        with open(report_file) as f:
             for line in f:
                 pin_new = pin_pattern.match(line)
                 required_ratio_new = required_ratio_pattern.match(line)
@@ -1799,12 +1961,11 @@ class CheckAntennas(OpenROADStep):
             ]
             table.add_row(*row)
 
-        if not options.get_condensed_mode() and len(violations):
+        if not options.get_condensed_mode() and violations:
             console.print(table)
-        file_console = rich.console.Console(
-            file=open(output_file, "w", encoding="utf8"), width=160
-        )
-        file_console.print(table)
+        with open(output_file, "w", encoding="utf8") as f:
+            file_console = rich.console.Console(file=f, width=160)
+            file_console.print(table)
 
     def __get_antenna_nets(self, report: io.TextIOWrapper) -> int:
         pattern = re.compile(r"Net:\s*(\w+)")
@@ -1819,7 +1980,7 @@ class CheckAntennas(OpenROADStep):
 
         return count
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         report_dir = os.path.join(self.step_dir, "reports")
         report_path = os.path.join(report_dir, "antenna.rpt")
         report_summary_path = os.path.join(report_dir, "antenna_summary.rpt")
@@ -1829,9 +1990,10 @@ class CheckAntennas(OpenROADStep):
         mkdirp(os.path.join(self.step_dir, "reports"))
 
         views_updates, metrics_updates = super().run(state_in, env=env, **kwargs)
-        metrics_updates["route__antenna_violation__count"] = self.__get_antenna_nets(
-            open(report_path)
-        )
+        with open(report_path, encoding="utf8") as f:
+            metrics_updates["route__antenna_violation__count"] = (
+                self.__get_antenna_nets(f)
+            )
         self.__summarize_antenna_report(report_path, report_summary_path)
 
         return views_updates, metrics_updates
@@ -1859,20 +2021,43 @@ class GlobalRouting(OpenROADStep):
         return os.path.join(get_script_dir(), "openroad", "grt.tcl")
 
 
-class _DiodeInsertion(GlobalRouting):
-    id = "OpenROAD.DiodeInsertion"
-    name = "Diode Insertion"
+class _GRTAntennaRepair(GlobalRouting):
+    id = "OpenROAD.GRTAntennaRepair"
+    name = "GRT Antenna Repair"
 
     def get_script_path(self):
-        return os.path.join(get_script_dir(), "openroad", "antenna_repair.tcl")
+        return os.path.join(get_script_dir(), "openroad", "grt_antenna_repair.tcl")
 
 
 @Step.factory.register()
-class RepairAntennas(CompositeStep):
+class RepairAntennasPostGRT(CompositeStep):
     """
     Applies `antenna effect <https://en.wikipedia.org/wiki/Antenna_effect>`_
-    mitigations using global-routing information, then re-runs detailed placement
-    and global routing to legalize any inserted diodes.
+    mitigations using global-routing information.
+
+    An antenna check is once again performed, updating the
+    ``route__antenna_violation__count`` metric.
+    """
+
+    id = "OpenROAD.RepairAntennasPostGRT"
+    name = "Antenna Repair post-GRT"
+
+    Steps = [_GRTAntennaRepair, CheckAntennas]
+
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
+        if self.config["DIODE_CELL"] is None:
+            info(f"'DIODE_CELL' not set. Skipping '{self.id}'…")
+            return {}, {}
+
+        return super().run(state_in, **kwargs)
+
+
+# For backwards compatibility
+@Step.factory.register()
+class RepairAntennas(RepairAntennasPostGRT):
+    """
+    Applies `antenna effect <https://en.wikipedia.org/wiki/Antenna_effect>`_
+    mitigations using global-routing information.
 
     An antenna check is once again performed, updating the
     ``route__antenna_violation__count`` metric.
@@ -1881,13 +2066,7 @@ class RepairAntennas(CompositeStep):
     id = "OpenROAD.RepairAntennas"
     name = "Antenna Repair"
 
-    Steps = [_DiodeInsertion, CheckAntennas]
-
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
-        if self.config["DIODE_CELL"] is None:
-            info(f"'DIODE_CELL' not set. Skipping '{self.id}'…")
-            return {}, {}
-
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         return super().run(state_in, **kwargs)
 
 
@@ -1906,9 +2085,9 @@ class NDR:
         For example: `via: [L1M1_PR_R, M1M2_PR_R, M2M3_PR_R, M3M4_PR_R, M4M5_PR_R]`
     """
 
-    spacing: List[str]
-    width: List[str]
-    via: Optional[List[str]]
+    spacing: list[str]
+    width: list[str]
+    via: list[str] | None
 
 
 @Step.factory.register()
@@ -1934,16 +2113,16 @@ class DetailedRouting(OpenROADStep):
         + grt_variables
         + [
             Variable(
-                "DRT_THREADS",
-                Optional[int],
-                "Specifies the number of threads to be used in OpenROAD Detailed Routing. If unset, this will be equal to your machine's thread count.",
-                deprecated_names=["ROUTING_CORES"],
-            ),
-            Variable(
                 "DRT_OPT_ITERS",
                 int,
                 "Specifies the maximum number of optimization iterations during Detailed Routing in TritonRoute.",
                 default=64,
+            ),
+            Variable(
+                "DRT_SEED",
+                int,
+                "Random seed for the order of nets to reroute. The default value is -1, and the allowed values are integers [0, MAX_INT].",
+                default=-1,
             ),
             Variable(
                 "DRT_SAVE_SNAPSHOTS",
@@ -1952,45 +2131,24 @@ class DetailedRouting(OpenROADStep):
                 default=False,
             ),
             Variable(
-                "DRT_ANTENNA_REPAIR_ITERS",
-                int,
-                "The maximum number of iterations to run antenna repair. Set to a positive integer to attempt to repair antennas and then re-run DRT as appropriate.",
-                default=3,
-            ),
-            Variable(
-                "DRT_ANTENNA_REPAIR_MARGIN",
-                int,
-                "The margin to over fix antenna violations.",
-                default=10,
-                units="%",
-                deprecated_names=["DRT_ANTENNA_MARGIN"],
-            ),
-            Variable(
-                "DRT_ANTENNA_REPAIR_JUMPER_ONLY",
-                bool,
-                "Only use jumpers to fix antenna violations. Cannot be used in conjunction with DRT_ANTENNA_REPAIR_DIODE_ONLY.",
-                default=False,
-            ),
-            Variable(
-                "DRT_ANTENNA_REPAIR_DIODE_ONLY",
-                bool,
-                "Only use antenna diodes to fix antenna violations. Cannot be used in conjunction with DRT_ANTENNA_REPAIR_JUMPER_ONLY.",
-                default=False,
-            ),
-            Variable(
                 "DRT_SAVE_DRC_REPORT_ITERS",
-                Optional[int],
+                int | None,
                 "Write a DRC report every N iterations. If DRT_SAVE_SNAPSHOTS is enabled, there is an implicit default value of 1.",
             ),
             Variable(
                 "NON_DEFAULT_RULES",
-                Optional[dict[str, NDR]],
+                dict[str, NDR] | None,
                 "Specify non-default rules. Can be used to change the width, spacing and vias of a net.",
             ),
             Variable(
                 "DRT_ASSIGN_NDR",
-                Optional[dict[str, str]],
+                dict[str, str] | None,
                 "Specify which nets should be assigned to which non-default rule. The net name is a regular expression. Use '^name$' to match an exact name.",
+            ),
+            Variable(
+                "DRT_DISABLE_AUTO_TAPER",
+                list[str] | None,
+                "Experimental: A list of net-name regular expressions. Detailed routing normally tapers non-default-rule (wide) nets down to the minimum width near pin connections so they fit the pin access geometry. For nets matching any of these expressions, auto-taper is disabled so the net keeps its full NDR width all the way to the pin (useful for wide analog/pad nets). Use '^name$' to match an exact name. Requires an OpenROAD build that provides the 'set_routing_auto_taper' command.",
             ),
         ]
     )
@@ -1998,25 +2156,71 @@ class DetailedRouting(OpenROADStep):
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "drt.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
-        env["DRT_THREADS"] = env.get("DRT_THREADS", str(_get_process_limit()))
-        info(f"Running TritonRoute with {env['DRT_THREADS']} threads…")
         views_updates, metrics_updates = super().run(state_in, env=env, **kwargs)
 
         drc_paths = list(pathlib.Path(self.step_dir).rglob("*.drc*"))
         for path in drc_paths:
-            drc, _ = DRCObject.from_openroad(
-                open(path, encoding="utf8"), self.config["DESIGN_NAME"]
-            )
+            klayout_lyrdb_path = path.with_name(path.name + ".lyrdb")
 
-            drc.to_klayout_xml(open(pathlib.Path(str(path) + ".xml"), "wb"))
-        #        if violation_count > 0:
-        #            self.warn(
-        #                f"DRC errors found after routing. View the report file at {report_path}.\nView KLayout xml file at {klayout_db_path}"
-        #            )
+            with open(path, encoding="utf8") as rpt:
+                drc, _ = DRCObject.from_openroad(rpt, self.config["DESIGN_NAME"])
+
+            with open(klayout_lyrdb_path, "wb") as rpt_xml:
+                drc.to_klayout_xml(rpt_xml)
+
+            klayout_lyrdb_path.with_suffix(".xml").symlink_to(klayout_lyrdb_path.name)
 
         return views_updates, metrics_updates
+
+
+class _DRTAntennaRepair(DetailedRouting):
+    id = "OpenROAD.DRTAntennaRepair"
+    name = "DRT Antenna Repair"
+
+    config_vars = DetailedRouting.config_vars + [
+        Variable(
+            "DRT_ANTENNA_REPAIR_ITERS",
+            int,
+            "The maximum number of iterations to run antenna repair. Set to a positive integer to attempt to repair antennas and then re-run DRT as appropriate.",
+            default=3,
+        ),
+        Variable(
+            "DRT_ANTENNA_REPAIR_MARGIN",
+            int,
+            "The margin to over fix antenna violations.",
+            default=10,
+            units="%",
+            deprecated_names=["DRT_ANTENNA_MARGIN"],
+        ),
+    ]
+
+    def get_script_path(self):
+        return os.path.join(get_script_dir(), "openroad", "drt_antenna_repair.tcl")
+
+
+@Step.factory.register()
+class RepairAntennasPostDRT(CompositeStep):
+    """
+    Applies `antenna effect <https://en.wikipedia.org/wiki/Antenna_effect>`_
+    mitigations using detailed-routing information.
+
+    An antenna check is once again performed, updating the
+    ``route__antenna_violation__count`` metric.
+    """
+
+    id = "OpenROAD.RepairAntennasPostDRT"
+    name = "Antenna Repair post-DRT"
+
+    Steps = [_DRTAntennaRepair, CheckAntennas]
+
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
+        if self.config["DIODE_CELL"] is None:
+            info(f"'DIODE_CELL' not set. Skipping '{self.id}'…")
+            return {}, {}
+
+        return super().run(state_in, **kwargs)
 
 
 @Step.factory.register()
@@ -2036,7 +2240,7 @@ class LayoutSTA(OpenROADStep):
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "sta.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         env["RUN_STANDALONE"] = "1"
         return super().run(state_in, env=env, **kwargs)
@@ -2079,18 +2283,18 @@ class RCX(OpenROADStep):
         ),
         Variable(
             "RCX_SDC_FILE",
-            Optional[Path],
+            Path | None,
             "Specifies SDC file to be used for RCX-based STA, which can be different from the one used for implementation.",
         ),
         Variable(
             "RCX_RULESETS",
-            Dict[str, Path],
+            dict[str, Path],
             "Map of corner patterns to OpenRCX extraction rules.",
             pdk=True,
         ),
         Variable(
             "STA_THREADS",
-            Optional[int],
+            int | None,
             "The maximum number of STA corners to run in parallel. If unset, this will be equal to your machine's thread count.",
         ),
     ]
@@ -2101,7 +2305,7 @@ class RCX(OpenROADStep):
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "rcx.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         env = self.prepare_env(env, state_in)
 
@@ -2156,7 +2360,7 @@ class RCX(OpenROADStep):
                 info(f"Finished RCX for {corner_qualifier}.")
             except subprocess.CalledProcessError as e:
                 self.err(f"Failed RCX for the {corner_qualifier}:")
-                raise e
+                raise e from None
 
             return out
 
@@ -2164,7 +2368,7 @@ class RCX(OpenROADStep):
             max_workers=self.config["STA_THREADS"] or _get_process_limit()
         )
 
-        futures: Dict[str, Future[str]] = {}
+        futures: dict[str, Future[str]] = {}
         for corner in self.config["RCX_RULESETS"]:
             futures[corner] = tpe.submit(
                 run_corner,
@@ -2207,7 +2411,7 @@ class IRDropReport(OpenROADStep):
     config_vars = OpenROADStep.config_vars + [
         Variable(
             "VSRC_LOC_FILES",
-            Optional[Dict[str, Path]],
+            dict[str, Path] | None,
             "Map of power and ground nets to OpenROAD PSM location files. See [this](https://github.com/The-OpenROAD-Project/OpenROAD/tree/master/src/psm#commands) for more info.",
         )
     ]
@@ -2215,9 +2419,7 @@ class IRDropReport(OpenROADStep):
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "irdrop.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
-        from decimal import Decimal
-
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         assert state_in[DesignFormat.SPEF] is not None
         if not isinstance(state_in[DesignFormat.SPEF], dict):
             raise StepException(
@@ -2241,9 +2443,8 @@ class IRDropReport(OpenROADStep):
         elif len(spefs_in) < 1:
             raise StepException("No SPEF file found for the default corner.")
 
-        libs_in = self.toolbox.filter_views(self.config, self.config["LIB"])
-        if pad_libs := self.config.get("PAD_LIBS"):
-            libs_in += self.toolbox.filter_views(self.config, pad_libs)
+        libs_in = self.toolbox.filter_views(self.config, self.config["CELL_LIBS"])
+        libs_in += self.toolbox.filter_views(self.config, self.config["PAD_LIBS"])
 
         if self.config["VSRC_LOC_FILES"] is None:
             self.warn(
@@ -2256,7 +2457,8 @@ class IRDropReport(OpenROADStep):
         env["CURRENT_SPEF_DEFAULT_CORNER"] = str(spefs_in[0])
         views_updates, metrics_updates = super().run(state_in, env=env, **kwargs)
 
-        report = open(os.path.join(self.step_dir, "irdrop.rpt")).read()
+        with open(os.path.join(self.step_dir, "irdrop.rpt")) as f:
+            report = f.read()
 
         verbose(report)
 
@@ -2269,7 +2471,7 @@ class IRDropReport(OpenROADStep):
             value_dec = Decimal(value_float)
             metrics_updates["ir__voltage__worst"] = value_dec
         else:
-            raise Exception(
+            raise StepException(
                 "OpenROAD IR Drop Log format has changed- please file an issue."
             )
 
@@ -2278,7 +2480,7 @@ class IRDropReport(OpenROADStep):
             value_dec = Decimal(value_float)
             metrics_updates["ir__drop__avg"] = value_dec
         else:
-            raise Exception(
+            raise StepException(
                 "OpenROAD IR Drop Log format has changed- please file an issue."
             )
 
@@ -2287,7 +2489,7 @@ class IRDropReport(OpenROADStep):
             value_dec = Decimal(value_float)
             metrics_updates["ir__drop__worst"] = value_dec
         else:
-            raise Exception(
+            raise StepException(
                 "OpenROAD IR Drop Log format has changed- please file an issue."
             )
 
@@ -2328,7 +2530,7 @@ class CutRows(OpenROADStep):
         ),
         Variable(
             "FP_PRUNE_THRESHOLD",
-            Optional[Decimal],
+            Decimal | None,
             'If specified, all rows smaller in width than this value will be removed. This helps avoid "islets" of cells that are hard to route and connect to PDNs.',
             pdk=True,
             units="µm",
@@ -2366,6 +2568,37 @@ class WriteViews(OpenROADStep):
 
 
 @Step.factory.register()
+class WriteLEF(OpenROADStep):
+    """
+    Writes a LEF view of the design using the ODB using OpenROAD.
+    """
+
+    id = "OpenROAD.WriteLEF"
+    name = "Write LEF (OpenROAD)"
+    outputs = [
+        DesignFormat.LEF,
+    ]
+
+    config_vars = OpenROADStep.config_vars + [
+        Variable(
+            "OPENROAD_LEF_BLOAT_OCCUPIED_LAYERS",
+            bool,
+            description="Generates cover obstructions (obstructions over the entire layer) for each layer where shapes are present",
+            default=True,
+        ),
+        Variable(
+            "OPENROAD_LEF_BLOAT_FACTOR",
+            int | None,
+            description="Specifies the bloat factor used when bloating then merging shapes into LEF obstructions. The factor is measured in # of default metal pitches for the respective layer. A factor of `0` will result in detailed LEF obstructions",
+            units="\\# of default metal pitches",
+        ),
+    ]
+
+    def get_script_path(self):
+        return os.path.join(get_script_dir(), "openroad", "write_views.tcl")
+
+
+@Step.factory.register()
 class WriteCDL(OpenROADStep):
     """
     Write CDL view of an ODB design
@@ -2390,7 +2623,7 @@ class ResizerStep(OpenROADStep):
         self,
         state_in,
         **kwargs,
-    ) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    ) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         return super().run(
             state_in,
@@ -2419,26 +2652,26 @@ class CTS(OpenROADStep):
             # sink_buffer_max_cap_derate
             Variable(
                 "CTS_BALANCE_LEVELS",
-                Optional[bool],
+                bool | None,
                 "Attempts to keep a similar number of levels in the clock tree across non-register cells (e.g., clock-gate or inverter).",
             ),
             Variable(
                 "CTS_SINK_BUFFER_MAX_CAP_DERATE_PCT",
-                Optional[Decimal],
+                Decimal | None,
                 "Controls automatic buffer selection. To favor strong(weak) drive strength buffers use a small(large) value."
                 + "The value of 100 means no derating of max cap limit",
                 units="%",
             ),
             Variable(
                 "CTS_DELAY_BUFFER_DERATE_PCT",
-                Optional[Decimal],
+                Decimal | None,
                 "This option balances latencies between macro cells and registers by inserting delay buffers"
                 + "The value of 100 means all needed delay buffers are inserted",
                 units="%",
             ),
             Variable(
                 "CTS_OBSTRUCTION_AWARE",
-                Optional[bool],
+                bool | None,
                 "Enables obstruction-aware buffering such that clock buffers are not placed on top of blockages or hard macros. "
                 + "This option may reduce legalizer displacement, leading to better latency, skew or timing QoR.",
             ),
@@ -2451,23 +2684,23 @@ class CTS(OpenROADStep):
             ),
             Variable(
                 "CTS_SINK_CLUSTERING_SIZE",
-                Optional[int],
+                int | None,
                 "Specifies the maximum number of sinks per cluster.",
             ),
             Variable(
                 "CTS_SINK_CLUSTERING_MAX_DIAMETER",
-                Optional[Decimal],
+                Decimal | None,
                 "Specifies the maximum diameter of the sink cluster.",
                 units="µm",
             ),
             Variable(
                 "CTS_MACRO_CLUSTERING_SIZE",
-                Optional[int],
+                int | None,
                 "Specifies the maximum number of sinks per cluster for the macro tree.",
             ),
             Variable(
                 "CTS_MACRO_CLUSTERING_MAX_DIAMETER",
-                Optional[Decimal],
+                Decimal | None,
                 "Specifies the maximum diameter of the sink cluster for the macro tree.",
                 units="µm",
             ),
@@ -2493,7 +2726,7 @@ class CTS(OpenROADStep):
             ),
             Variable(
                 "CTS_CORNERS",
-                Optional[List[str]],
+                list[str] | None,
                 "Clock tree synthesis step-specific override for PNR_CORNERS.",
             ),
             Variable(
@@ -2504,20 +2737,20 @@ class CTS(OpenROADStep):
             ),
             Variable(
                 "CTS_CLK_BUFFERS",
-                List[str],
+                list[str],
                 "Defines the list of clock buffer names or buffer name wildcards to be used in CTS.",
                 deprecated_names=["CTS_CLK_BUFFER_LIST"],
                 pdk=True,
             ),
             Variable(
                 "CTS_MAX_CAP",
-                Optional[Decimal],
+                Decimal | None,
                 "Overrides the maximum capacitance CTS characterization will test. If omitted, the capacitance is extracted from the lib information of the buffers in CTS_CLK_BUFFERS.",
                 units="pF",
             ),
             Variable(
                 "CTS_MAX_SLEW",
-                Optional[Decimal],
+                Decimal | None,
                 "Overrides the maximum transition time CTS characterization will test. If omitted, the slew is extracted from the lib information of the buffers in CTS_CLK_BUFFERS.",
                 units="ns",
             ),
@@ -2533,7 +2766,7 @@ class CTS(OpenROADStep):
     def get_script_path(self):
         return os.path.join(get_script_dir(), "openroad", "cts.tcl")
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         if self.config.get("CLOCK_NET") is None:
             if clock_port := self.config["CLOCK_PORT"]:
@@ -2625,6 +2858,19 @@ class RepairDesignPostGPL(ResizerStep):
             "Invokes OpenROAD's remove_buffers command to remove buffers from synthesis, which gives OpenROAD more flexibility when buffering nets.",
             default=False,
         ),
+        Variable(
+            "DESIGN_REPAIR_MAX_UTILIZATION",
+            Decimal,
+            "Defines the percentage of core area used.",
+            units="%",
+            default=0,
+        ),
+        Variable(
+            "DESIGN_REPAIR_PRE_PLACEMENT",
+            bool,
+            "Enables performing an initial pre-placement sizing and buffering round.",
+            default=False,
+        ),
     ]
 
     def get_script_path(self):
@@ -2680,6 +2926,13 @@ class RepairDesignPostGRT(ResizerStep):
             default=10,
             units="%",
             deprecated_names=["GLB_RESIZER_MAX_CAP_MARGIN"],
+        ),
+        Variable(
+            "GRT_DESIGN_REPAIR_MAX_UTILIZATION",
+            Decimal,
+            "Defines the percentage of core area used during post-grt repair.",
+            units="%",
+            default=0,
         ),
     ]
 
@@ -2758,25 +3011,25 @@ class ResizerTimingPostCTS(ResizerStep):
         ),
         Variable(
             "PL_RESIZER_SETUP_REPAIR_TNS_PCT",
-            Optional[Decimal],
+            Decimal | None,
             "Percentage of violating endpoints to repair during setup fixing.",
             units="%",
         ),
         Variable(
             "PL_RESIZER_SETUP_MAX_UTIL_PCT",
-            Optional[Decimal],
+            Decimal | None,
             "Defines the percentage of core area used during setup fixing.",
             units="%",
         ),
         Variable(
             "PL_RESIZER_HOLD_REPAIR_TNS_PCT",
-            Optional[Decimal],
+            Decimal | None,
             "Percentage of violating endpoints to repair during hold fixing.",
             units="%",
         ),
         Variable(
             "PL_RESIZER_HOLD_MAX_UTIL_PCT",
-            Optional[Decimal],
+            Decimal | None,
             "Defines the percentage of core area used during hold fixing.",
             units="%",
         ),
@@ -2874,25 +3127,25 @@ class ResizerTimingPostGRT(ResizerStep):
         ),
         Variable(
             "GRT_RESIZER_SETUP_REPAIR_TNS_PCT",
-            Optional[Decimal],
+            Decimal | None,
             "Percentage of violating endpoints to repair during setup fixing.",
             units="%",
         ),
         Variable(
             "GRT_RESIZER_SETUP_MAX_UTIL_PCT",
-            Optional[Decimal],
+            Decimal | None,
             "Defines the percentage of core area used during setup fixing.",
             units="%",
         ),
         Variable(
             "GRT_RESIZER_HOLD_REPAIR_TNS_PCT",
-            Optional[Decimal],
+            Decimal | None,
             "Percentage of violating endpoints to repair during hold fixing.",
             units="%",
         ),
         Variable(
             "GRT_RESIZER_HOLD_MAX_UTIL_PCT",
-            Optional[Decimal],
+            Decimal | None,
             "Defines the percentage of core area used during hold fixing.",
             units="%",
         ),
@@ -2947,7 +3200,7 @@ class OpenGUI(OpenSTAStep):
     def get_script_path(self) -> str:
         return os.path.join(get_script_dir(), "openroad", "gui.tcl")
 
-    def get_command(self) -> List[str]:
+    def get_command(self) -> list[str]:
         return [
             "openroad",
             "-no_splash",
@@ -2955,7 +3208,7 @@ class OpenGUI(OpenSTAStep):
             self.get_script_path(),
         ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
 
         corner_name, file_list = self._get_corner_files(prioritize_nl=True)

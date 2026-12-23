@@ -16,23 +16,37 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import os
-import sys
-import site
 import shlex
 import shutil
+import site
 import subprocess
-from os.path import abspath
+import sys
 from base64 import b64encode
+from collections.abc import Iterable, Sequence
+from os.path import abspath
 from tempfile import NamedTemporaryFile
-from typing import Any, Dict, Optional, List, Literal, Sequence, Tuple, Union
+from typing import (
+    Any,
+    ClassVar,
+    Literal,
+)
 
-from .step import ViewsUpdate, MetricsUpdate, Step, StepError, StepException
+from deprecated.sphinx import deprecated
+from minitcl import Interpreter
 
+from ..common import Path, _get_process_limit, get_script_dir, is_string, mkdirp
 from ..config import Variable
 from ..logging import info
 from ..state import DesignFormat, State
-from ..common import Path, get_script_dir, mkdirp, _get_process_limit
+from .common import PythonLaunchInfo
+from .step import MetricsUpdate, Step, StepError, StepException, ViewsUpdate
 
+DesignFormat(
+    "mag_gds",
+    "magic.gds",
+    "GDSII Stream (Magic)",
+    alts=["MAG_GDS"],
+).register()
 
 DesignFormat(
     "klayout_gds",
@@ -64,15 +78,138 @@ class KLayoutStep(Step):
         ),
     ]
 
+    @classmethod
+    def get_klayout_path(Self) -> str:
+        return os.getenv("__LLN_OVERRIDE_KLAYOUT", "klayout")
+
+    @staticmethod
+    def to_rd_args(
+        script: str | os.PathLike, args: Iterable[str | os.PathLike]
+    ) -> list[str]:
+        result = ["-rd", f"karg0={script}"]
+        for i, arg in enumerate(args):
+            result += ["-rd", f"karg{i + 1}={arg}"]
+        return result
+
+    _python_launch_info_cached: ClassVar[PythonLaunchInfo | None] = None
+
+    @classmethod
+    def get_python_launch_info(Self) -> PythonLaunchInfo:
+        if Self._python_launch_info_cached is not None:
+            return Self._python_launch_info_cached
+        # top priority: KLayout binary likely doesn't have requisite libraries
+        tried = []
+        last_cmd = [
+            sys.executable,
+            "-c",
+            "import klayout.dbcore",
+        ]
+        # HACK: Re-propagate NIX_PYTHONPATH
+        # See https://github.com/NixOS/nixpkgs/issues/23676
+        env = os.environ.copy()
+        env["NIX_PYTHONPATH"] = ":".join(site.getsitepackages() + sys.path)
+        python_exec_test = subprocess.call(
+            last_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+        if python_exec_test == 0:
+            Self._python_launch_info_cached = PythonLaunchInfo((sys.executable,), False)
+            return Self._python_launch_info_cached
+
+        tried.append(shlex.join(last_cmd))
+
+        klayout_bin = Self.get_klayout_path()
+        klayout_launch = (klayout_bin, "-b", "-rm")
+        last_cmd = [
+            *klayout_launch,
+            os.path.join(get_script_dir(), "klayout", "smoke.py"),
+        ]
+        try:
+            native_exec_test = subprocess.call(
+                last_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf8",
+            )
+            if native_exec_test == 0:
+                Self._python_launch_info_cached = PythonLaunchInfo(klayout_launch, True)
+                return Self._python_launch_info_cached
+        except FileNotFoundError:
+            pass
+        tried.append(shlex.join(last_cmd))
+
+        msg = "\n* ".join(
+            ("Failed to run Python scripts using KLayout. Tried:", *tried)
+        )
+        raise StepException(msg)
+
+    def run_python_batch_script(
+        self,
+        script: str | os.PathLike,
+        args: Sequence[str | os.PathLike],
+        log_to: str | os.PathLike | None = None,
+        silent: bool = False,
+        report_dir: str | os.PathLike | None = None,
+        env: dict[str, Any] | None = None,
+        **kwargs,
+    ) -> dict[str, Any]:
+        env = env or os.environ.copy()
+        python_launch_info = self.get_python_launch_info()
+        cmd = [*python_launch_info.args, script, *args]
+        libs_missing = False
+        if python_launch_info.built_in_interpreter:
+            cmd = [*python_launch_info.args, script, *self.to_rd_args(script, args)]
+            click_test = subprocess.call(
+                [
+                    *python_launch_info.args,
+                    os.path.join(get_script_dir(), "klayout", "smoke.py"),
+                    "-rd",
+                    "kmodule=click",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf8",
+            )
+            if click_test != 0:
+                self.warn(
+                    "KLayout binary does not seem to be able to find the click library. Forwarding LibreLane's site packages. This may result in bugs."
+                )
+                libs_missing = True
+
+        if not python_launch_info.built_in_interpreter:
+            # HACK: Re-propagate NIX_PYTHONPATH
+            # See https://github.com/NixOS/nixpkgs/issues/23676
+            env["NIX_PYTHONPATH"] = ":".join(site.getsitepackages() + sys.path)
+        elif libs_missing:
+            # HACK: Selectively pass the path element such that click is
+            #       importable
+            python_path_elements: list[str] = []
+            for path in site.getsitepackages() + sys.path:
+                if os.path.isdir(path) and "click" in os.listdir(path):
+                    python_path_elements.insert(0, path)
+                    break
+            if current_pythonpath := env.pop("PYTHONPATH", None):
+                python_path_elements.append(current_pythonpath)
+            env["KLAYOUT_PYTHONPATH"] = ":".join(python_path_elements)
+
+        return super().run_subprocess(cmd, log_to, silent, report_dir, env, **kwargs)
+
+    @deprecated(
+        version="3.1.0",
+        reason="Use run_python_batch_script which falls back to the built-in interpreter if available",
+        action="once",
+    )
     def run_pya_script(
         self,
-        cmd: Sequence[Union[str, os.PathLike]],
-        log_to: Optional[Union[str, os.PathLike]] = None,
+        cmd: Sequence[str | os.PathLike],
+        log_to: str | os.PathLike | None = None,
         silent: bool = False,
-        report_dir: Optional[Union[str, os.PathLike]] = None,
-        env: Optional[Dict[str, Any]] = None,
+        report_dir: str | os.PathLike | None = None,
+        env: dict[str, Any] | None = None,
         **kwargs,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         env = env or os.environ.copy()
         # Pass site packages
         python_path_elements = site.getsitepackages() + sys.path
@@ -88,7 +225,7 @@ class KLayoutStep(Step):
         layer_info: bool = True,
         include_lefs: bool = False,
         include_gds: bool = False,
-    ) -> List[str]:
+    ) -> list[str]:
         result = []
         if layer_info:
             lyp = abspath(self.config["KLAYOUT_PROPERTIES"])
@@ -134,7 +271,7 @@ class KLayoutStep(Step):
             result += lef_args
 
         if include_gds:
-            gds_args: List[str] = []
+            gds_args: list[str] = []
 
             for gds in self.config["CELL_GDS"]:
                 gds_args.append("--with-gds-file")
@@ -171,7 +308,7 @@ class Render(KLayoutStep):
     id = "KLayout.Render"
     name = "Render Image (w/ KLayout)"
 
-    inputs = [DesignFormat.DEF]
+    inputs = [DesignFormat.DEF.mkOptional(), DesignFormat.GDS.mkOptional()]
     outputs = []
 
     config_vars = KLayoutStep.config_vars + [
@@ -213,12 +350,17 @@ class Render(KLayoutStep):
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         views_updates: ViewsUpdate = {}
 
-        input_view = state_in[DesignFormat.DEF]
+        input_view = state_in.get(DesignFormat.DEF)
+
         if gds := state_in.get(DesignFormat.GDS):
             input_view = gds
+
+        if input_view is None:
+            self.warn(f"{id} called without either optional input. Doing nothing.")
+            return {}, {}
 
         assert isinstance(input_view, Path)
 
@@ -227,10 +369,13 @@ class Render(KLayoutStep):
             f"{self.config['DESIGN_NAME']}.{DesignFormat.KLAYOUT_RENDER.extension}",
         )
 
-        self.run_pya_script(
+        self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "render.py",
+            ),
             [
-                sys.executable,
-                os.path.join(get_script_dir(), "klayout", "render.py"),
                 abspath(input_view),
                 "--output",
                 abspath(klayout_render),
@@ -246,8 +391,8 @@ class Render(KLayoutStep):
                 self.config["KLAYOUT_RENDER_RESOLUTION"],
                 "--oversampling",
                 self.config["KLAYOUT_RENDER_OVERSAMPLING"],
-            ]
-            + self.get_cli_args(include_lefs=True),
+                *self.get_cli_args(include_lefs=True),
+            ],
             silent=True,
         )
 
@@ -277,16 +422,26 @@ class StreamOut(KLayoutStep):
 
     config_vars = KLayoutStep.config_vars + [
         Variable(
+            "KLAYOUT_ISOSUB_LAYER",
+            tuple[int, int] | None,
+            "KLayout layer number/datatype tuple for the Magic virtual substrate isolation layer.",
+            pdk=True,
+        ),
+        Variable(
+            "STREAMOUT_ISOLATE_SUBSTRATE",
+            bool,
+            default=False,
+            description="Adds a virtual substrate isolation layer over the top cell. Useful when the design is getting integrated in another design with multiple power domains, where SPICE extraction engines may otherwise mistakenly conflate the power domains and cause a false LVS error.",
+        ),
+        Variable(
             "KLAYOUT_CONFLICT_RESOLUTION",
-            Optional[
-                Literal["AddToCell", "OverwriteCell", "RenameCell", "SkipNewCell"]
-            ],
+            Literal["AddToCell", "OverwriteCell", "RenameCell", "SkipNewCell"] | None,
             "Specifies the conflict resolution if a cell name conflict arises.",
             default="RenameCell",
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         views_updates: ViewsUpdate = {}
 
         klayout_gds_out = os.path.join(
@@ -295,23 +450,35 @@ class StreamOut(KLayoutStep):
         )
         kwargs, env = self.extract_env(kwargs)
 
-        self.run_pya_script(
+        input = state_in[DesignFormat.DEF]
+        assert isinstance(input, Path)
+
+        isosub_layer_arg = []
+        if self.config["STREAMOUT_ISOLATE_SUBSTRATE"]:
+            if isosub_layer := self.config.get("KLAYOUT_ISOSUB_LAYER"):
+                isosub_layer_arg = ["--isosub", f"{isosub_layer[0]}/{isosub_layer[1]}"]
+            else:
+                self.warn(
+                    "STREAMOUT_ISOLATE_SUBSTRATE is enabled, but no KLAYOUT_ISOSUB_LAYER was defined for the PDK. Skipping the relevant step for the KLayout stream-out, which may cause XOR or LVS issues."
+                )
+
+        self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "stream_out.py",
+            ),
             [
-                sys.executable,
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "stream_out.py",
-                ),
-                state_in[DesignFormat.DEF.id],
+                input,
                 "--output",
                 abspath(klayout_gds_out),
                 "--top",
                 self.config["DESIGN_NAME"],
                 "--conflict-resolution",
                 self.config["KLAYOUT_CONFLICT_RESOLUTION"],
-            ]
-            + self.get_cli_args(include_lefs=True, include_gds=True),
+                *self.get_cli_args(include_lefs=True, include_gds=True),
+                *isosub_layer_arg,
+            ],
             env=env,
         )
 
@@ -324,7 +491,7 @@ class StreamOut(KLayoutStep):
 
         return views_updates, {}
 
-    def layout_preview(self) -> Optional[str]:
+    def layout_preview(self) -> str | None:
         if self.state_out is None:
             return None
         assert self.toolbox is not None
@@ -356,28 +523,29 @@ class XOR(KLayoutStep):
     config_vars = KLayoutStep.config_vars + [
         Variable(
             "KLAYOUT_XOR_THREADS",
-            Optional[int],
+            int | None,
             "Specifies number of threads used in the KLayout XOR check. If unset, this will be equal to your machine's thread count.",
         ),
         Variable(
             "KLAYOUT_XOR_IGNORE_LAYERS",
-            Optional[List[str]],
+            list[str] | None,
             "KLayout layers to ignore during XOR operations.",
             pdk=True,
         ),
         Variable(
             "KLAYOUT_XOR_TILE_SIZE",
-            Optional[int],
+            int | None,
             "The tile size to parallelize the XOR process with.",
             pdk=True,
             units="µm",
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
-        ignored = ""
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
+        ignore_args = []
         if ignore_list := self.config["KLAYOUT_XOR_IGNORE_LAYERS"]:
-            ignored = ";".join(ignore_list)
+            for ignored_layer in ignore_list:
+                ignore_args += ["--ignore", ignored_layer]
 
         layout_a = state_in[DesignFormat.MAG_GDS]
         if layout_a is None:
@@ -400,22 +568,20 @@ class XOR(KLayoutStep):
         thread_count = self.config["KLAYOUT_XOR_THREADS"] or _get_process_limit()
         info(f"Running XOR with {thread_count} threads…")
 
-        subprocess_result = self.run_subprocess(
+        subprocess_result = self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "xor.py",
+            ),
             [
-                "ruby",
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "xor.drc",
-                ),
                 "--output",
                 abspath(os.path.join(self.step_dir, "xor.xml")),
                 "--top",
                 self.config["DESIGN_NAME"],
                 "--threads",
-                thread_count,
-                "--ignore",
-                ignored,
+                str(thread_count),
+                *ignore_args,
                 abspath(layout_a),
                 abspath(layout_b),
             ]
@@ -426,6 +592,15 @@ class XOR(KLayoutStep):
         return {}, subprocess_result["generated_metrics"]
 
 
+def _migrate_klayout_drc_options(value_in):
+    if not isinstance(value_in, Iterable) or is_string(value_in):
+        value_in = Interpreter().parse_list(str(value_in))
+    if isinstance(value_in, dict):
+        return {k: str(v) for k, v in value_in.items()}
+    else:
+        return Interpreter().dict_from_iterable(value_in)
+
+
 @Step.factory.register()
 class DRC(KLayoutStep):
     """
@@ -434,7 +609,7 @@ class DRC(KLayoutStep):
     Unlike most steps, the KLayout scripts vary quite wildly by PDK. If a PDK
     is not supported by this step, it will simply be skipped.
 
-    Currently, only sky130A and sky130B are supported.
+    Currently, sky130, gf180mcu and ihp-sg13 are supported.
     """
 
     id = "KLayout.DRC"
@@ -448,29 +623,27 @@ class DRC(KLayoutStep):
     config_vars = KLayoutStep.config_vars + [
         Variable(
             "KLAYOUT_DRC_RUNSET",
-            Optional[Path],
+            Path | None,
             "A path to KLayout DRC runset.",
             pdk=True,
             deprecated_names=["KLAYOUT_DRC_TECH_SCRIPT"],
         ),
         Variable(
             "KLAYOUT_DRC_DEFINES",
-            Optional[Dict[str, str]],
+            dict[str, str] | None,
             "Options passed directly to the KLayout DRC runset. They vary from one PDK to another.",
             pdk=True,
-            deprecated_names=[
-                ("KLAYOUT_DRC_OPTIONS", lambda x: {k: str(v) for k, v in x.items()})
-            ],
+            deprecated_names=[("KLAYOUT_DRC_OPTIONS", _migrate_klayout_drc_options)],
         ),
         Variable(
             "KLAYOUT_DRC_THREADS",
-            Optional[int],
+            int | None,
             "Specifies the number of threads to be used in KLayout DRC."
             + "If unset, this will be equal to your machine's thread count.",
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         metrics_updates: MetricsUpdate = {}
         if self.config["PDK"] in ["sky130A", "sky130B"]:
             metrics_updates = self.run_sky130(state_in, **kwargs)
@@ -517,9 +690,6 @@ class DRC(KLayoutStep):
             opts.extend(
                 [
                     "-rd",
-                    f"thr={threads}",
-                    # Use "threads" if possible
-                    "-rd",
                     f"threads={threads}",
                 ]
             )
@@ -530,7 +700,6 @@ class DRC(KLayoutStep):
             [
                 "klayout",
                 "-b",
-                "-zz",
                 "-r",
                 drc_script_path,
                 "-rd",
@@ -543,14 +712,13 @@ class DRC(KLayoutStep):
             ]
         )
 
-        subprocess_result = self.run_pya_script(
+        subprocess_result = self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "xml_drc_report_to_json.py",
+            ),
             [
-                "python3",
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "xml_drc_report_to_json.py",
-                ),
                 f"--xml-file={abspath(lyrdb_report)}",
                 f"--json-file={abspath(json_report)}",
                 "--metric=klayout__drc_error__count",
@@ -605,19 +773,20 @@ class DRC(KLayoutStep):
                 "-rd",
                 f"seal={seal}",
                 "-rd",
+                f"thr={threads}",
+                "-rd",
                 f"threads={threads}",
             ],
             env=env,
         )
 
-        subprocess_result = self.run_pya_script(
+        subprocess_result = self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "xml_drc_report_to_json.py",
+            ),
             [
-                "python3",
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "xml_drc_report_to_json.py",
-                ),
                 f"--xml-file={abspath(lyrdb_report)}",
                 f"--json-file={abspath(json_report)}",
                 "--metric=klayout__drc_error__count",
@@ -661,7 +830,7 @@ class DRC(KLayoutStep):
             opts.extend(
                 [
                     "-rd",
-                    f"thr={threads}",
+                    f"threads={threads}",
                 ]
             )
 
@@ -685,14 +854,13 @@ class DRC(KLayoutStep):
             ]
         )
 
-        subprocess_result = self.run_pya_script(
+        subprocess_result = self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "xml_drc_report_to_json.py",
+            ),
             [
-                "python3",
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "xml_drc_report_to_json.py",
-                ),
                 f"--xml-file={abspath(lyrdb_report)}",
                 f"--json-file={abspath(json_report)}",
                 "--metric=klayout__drc_error__count",
@@ -730,7 +898,7 @@ class DRC(KLayoutStep):
             opts.extend(
                 [
                     "-rd",
-                    f"thr={threads}",
+                    f"threads={threads}",
                 ]
             )
 
@@ -754,14 +922,13 @@ class DRC(KLayoutStep):
             ]
         )
 
-        subprocess_result = self.run_pya_script(
+        subprocess_result = self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "xml_drc_report_to_json.py",
+            ),
             [
-                "python3",
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "xml_drc_report_to_json.py",
-                ),
                 f"--xml-file={abspath(lyrdb_report)}",
                 f"--json-file={abspath(json_report)}",
                 "--metric=klayout__drc_error__count",
@@ -786,13 +953,13 @@ class LVS(KLayoutStep):
     config_vars = KLayoutStep.config_vars + [
         Variable(
             "KLAYOUT_LVS_SCRIPT",
-            Optional[Path],
+            Path | None,
             "A path to KLayout LVS script.",
             pdk=True,
         ),
         Variable(
             "KLAYOUT_LVS_OPTIONS",
-            Optional[Dict[str, Union[bool, int, str]]],
+            dict[str, bool | int | str] | None,
             "Options passed directly to the KLayout LVS script. They vary from one PDK to another.",
             pdk=True,
         ),
@@ -800,7 +967,7 @@ class LVS(KLayoutStep):
 
     def run_ihp_sg13g2(
         self, state_in: State, **kwargs
-    ) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    ) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
 
         lvs_script_path = self.config["KLAYOUT_LVS_SCRIPT"]
@@ -827,7 +994,7 @@ class LVS(KLayoutStep):
             cdl_lst.extend(self.config["PAD_CDLS"] or [])
 
             for fn in cdl_lst:
-                with open(fn, "r") as cdl_fh:
+                with open(fn) as cdl_fh:
                     f.write(cdl_fh.read())
             f.flush()
 
@@ -882,7 +1049,7 @@ class LVS(KLayoutStep):
 
         return views_updates, metrics_updates
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         metrics_updates: MetricsUpdate = {}
         views_updates: ViewsUpdate = {}
         if self.config["PDK"] in ["ihp-sg13g2", "ihp-sg13cmos5l"]:
@@ -910,13 +1077,13 @@ class SealRing(KLayoutStep):
     config_vars = KLayoutStep.config_vars + [
         Variable(
             "KLAYOUT_SEALRING_SCRIPT",
-            Optional[Path],
+            Path | None,
             "A path to KLayout seal ring script.",
             pdk=True,
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         metrics_updates: MetricsUpdate = {}
         views_updates: ViewsUpdate = {}
         if self.config["PDK"] in ["ihp-sg13g2", "ihp-sg13cmos5l"]:
@@ -928,7 +1095,7 @@ class SealRing(KLayoutStep):
 
     def run_generic(
         self, state_in: State, **kwargs
-    ) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    ) -> tuple[ViewsUpdate, MetricsUpdate]:
         views_updates: ViewsUpdate = {}
         kwargs, env = self.extract_env(kwargs)
 
@@ -949,10 +1116,9 @@ class SealRing(KLayoutStep):
         env["PDK_ROOT"] = self.config["PDK_ROOT"]
         env["PDK"] = self.config["PDK"]
 
-        self.run_pya_script(
+        self.run_python_batch_script(
+            script,
             [
-                "python3",
-                script,
                 "--input",
                 abspath(input_gds),
                 "--output",
@@ -971,7 +1137,7 @@ class SealRing(KLayoutStep):
 
     def run_ihp_sg13g2(
         self, state_in: State, **kwargs
-    ) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    ) -> tuple[ViewsUpdate, MetricsUpdate]:
         views_updates: ViewsUpdate = {}
         kwargs, env = self.extract_env(kwargs)
 
@@ -1032,25 +1198,20 @@ class Filler(KLayoutStep):
     config_vars = KLayoutStep.config_vars + [
         Variable(
             "KLAYOUT_FILLER_SCRIPT",
-            Optional[Path],
+            Path | None,
             "A path to KLayout filler script.",
             pdk=True,
         ),
         Variable(
             "KLAYOUT_FILLER_DEFINES",
-            Optional[Dict[str, str]],
+            dict[str, str] | None,
             "Options passed directly to the KLayout filler runset. They vary from one PDK to another.",
             pdk=True,
-            deprecated_names=[
-                (
-                    "KLAYOUT_FILLER_OPTIONS",
-                    lambda x: {k: str(v) for k, v in (x or {}).items()},
-                )
-            ],
+            deprecated_names=[("KLAYOUT_FILLER_OPTIONS", _migrate_klayout_drc_options)],
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         metrics_updates: MetricsUpdate = {}
         views_updates: ViewsUpdate = {}
 
@@ -1069,7 +1230,7 @@ class Filler(KLayoutStep):
 
     def run_generic(
         self, state_in: State, **kwargs
-    ) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    ) -> tuple[ViewsUpdate, MetricsUpdate]:
         views_updates: ViewsUpdate = {}
         kwargs, env = self.extract_env(kwargs)
 
@@ -1113,7 +1274,7 @@ class Filler(KLayoutStep):
 
     def run_ihp_sg13g2(
         self, state_in: State, **kwargs
-    ) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    ) -> tuple[ViewsUpdate, MetricsUpdate]:
         views_updates: ViewsUpdate = {}
         kwargs, env = self.extract_env(kwargs)
 
@@ -1173,31 +1334,28 @@ class Density(KLayoutStep):
     config_vars = KLayoutStep.config_vars + [
         Variable(
             "KLAYOUT_DENSITY_RUNSET",
-            Optional[Path],
+            Path | None,
             "A path to KLayout density runset.",
             pdk=True,
         ),
         Variable(
             "KLAYOUT_DENSITY_DEFINES",
-            Optional[Dict[str, str]],
+            dict[str, str] | None,
             "Options passed directly to the KLayout density runset. They vary from one PDK to another.",
             pdk=True,
             deprecated_names=[
-                (
-                    "KLAYOUT_DENSITY_OPTIONS",
-                    lambda x: {k: str(v) for k, v in (x or {}).items()},
-                )
+                ("KLAYOUT_DENSITY_OPTIONS", _migrate_klayout_drc_options)
             ],
         ),
         Variable(
             "KLAYOUT_DENSITY_THREADS",
-            Optional[int],
+            int | None,
             "Specifies the number of threads to be used in KLayout density check."
             + "If unset, this will be equal to your machine's thread count.",
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         metrics_updates: MetricsUpdate = {}
         views_updates: ViewsUpdate = {}
 
@@ -1264,14 +1422,13 @@ class Density(KLayoutStep):
             env=env,
         )
 
-        subprocess_result = self.run_pya_script(
+        subprocess_result = self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "xml_drc_report_to_json.py",
+            ),
             [
-                "python3",
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "xml_drc_report_to_json.py",
-                ),
                 f"--xml-file={abspath(lyrdb_report)}",
                 f"--json-file={abspath(json_report)}",
                 "--metric=klayout__density_error__count",
@@ -1297,25 +1454,22 @@ class Antenna(KLayoutStep):
     config_vars = KLayoutStep.config_vars + [
         Variable(
             "KLAYOUT_ANTENNA_RUNSET",
-            Optional[Path],
+            Path | None,
             "A path to KLayout antenna runset.",
             pdk=True,
         ),
         Variable(
             "KLAYOUT_ANTENNA_DEFINES",
-            Optional[Dict[str, str]],
+            dict[str, str] | None,
             "Options passed directly to the KLayout antenna runset. They vary from one PDK to another.",
             pdk=True,
             deprecated_names=[
-                (
-                    "KLAYOUT_ANTENNA_OPTIONS",
-                    lambda x: {k: str(v) for k, v in (x or {}).items()},
-                )
+                ("KLAYOUT_ANTENNA_OPTIONS", _migrate_klayout_drc_options)
             ],
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         metrics_updates: MetricsUpdate = {}
         views_updates: ViewsUpdate = {}
 
@@ -1373,14 +1527,13 @@ class Antenna(KLayoutStep):
             env=env,
         )
 
-        subprocess_result = self.run_pya_script(
+        subprocess_result = self.run_python_batch_script(
+            os.path.join(
+                get_script_dir(),
+                "klayout",
+                "xml_drc_report_to_json.py",
+            ),
             [
-                "python3",
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "xml_drc_report_to_json.py",
-                ),
                 f"--xml-file={abspath(lyrdb_report)}",
                 f"--json-file={abspath(json_report)}",
                 "--metric=klayout__antenna_error__count",
@@ -1420,39 +1573,34 @@ class OpenGUI(KLayoutStep):
         ),
     ]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         kwargs, env = self.extract_env(kwargs)
         mode_args = []
         if self.config["KLAYOUT_EDITOR_MODE"]:
             mode_args.append("--editor")
 
         layout = state_in[DesignFormat.DEF]
-        if self.config["KLAYOUT_GUI_USE_GDS"]:
-            if gds := state_in.get(DesignFormat.GDS):
-                layout = gds
+        if self.config["KLAYOUT_GUI_USE_GDS"] and (
+            gds := state_in.get(DesignFormat.GDS)
+        ):
+            layout = gds
         assert isinstance(layout, Path)
 
-        env["KLAYOUT_ARGV"] = shlex.join(
-            [
-                abspath(layout),
-            ]
-            + self.get_cli_args(include_lefs=True)
+        script = os.path.join(
+            get_script_dir(),
+            "klayout",
+            "open_design.py",
         )
 
-        cmd = (
-            [
-                shutil.which("klayout") or "klayout",
-            ]
-            + mode_args
-            + [
-                "-rm",
-                os.path.join(
-                    get_script_dir(),
-                    "klayout",
-                    "open_design.py",
-                ),
-            ]
-        )
+        cmd = [
+            self.get_klayout_path(),
+            *mode_args,
+            "-rm",
+            script,
+            *self.to_rd_args(
+                script, [abspath(layout), *self.get_cli_args(include_lefs=True)]
+            ),
+        ]
 
         # Not run_subprocess- need stdin, stdout, stderr to be accessible to the
         # user normally

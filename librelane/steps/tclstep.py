@@ -15,33 +15,23 @@ from __future__ import annotations
 
 import os
 import threading
-from enum import Enum
-from decimal import Decimal
 from abc import abstractmethod
-from dataclasses import is_dataclass, asdict
+from collections.abc import Sequence
 from typing import (
     Any,
     ClassVar,
-    Iterable,
-    List,
-    Mapping,
-    Optional,
-    Sequence,
-    Tuple,
-    Dict,
-    Union,
 )
 
-from .step import ViewsUpdate, MetricsUpdate, Step, StepException
+from deprecated.sphinx import deprecated
 
-from ..state import State, DesignFormat
 from ..common import (
     Path,
     TclUtils,
     get_script_dir,
     protected,
-    is_string,
 )
+from ..state import DesignFormat, State
+from .step import MetricsUpdate, Step, StepException, ViewsUpdate
 
 
 class TclStep(Step):
@@ -57,45 +47,17 @@ class TclStep(Step):
 
     reproducibles_allowed: ClassVar[bool] = True
 
+    @deprecated(
+        version="3.1.0",
+        reason="Use common.TclUtils.value_to_tcl",
+        action="once",
+    )
     @staticmethod
     def value_to_tcl(value: Any) -> str:
         """
-        Converts an arbitrary Python value to Tcl as follows:
-
-        * If the value is a dict, the keys and values are escaped recursively
-            using: :meth:`TclUtils.join`.
-        * If the value is an instance of a dataclass, it is treated as a dict.
-        * If the value is a list, it is joined using :meth:`TclUtils.join`.
-        * If the value is an Enum, its name is returned.
-        * If the value is Boolean, "1" is returned for True and "0" for False.
-        * If the value is numeric, it is converted to a string.
-        * Otherwise, the value is passed to ``str()``.
+        Proxy for :meth:`TclUtils.value_to_tcl`
         """
-        if not isinstance(value, type) and is_dataclass(value):
-            return TclStep.value_to_tcl(asdict(value))
-        elif isinstance(value, Mapping):
-            result = []
-            for v_key, v_value in value.items():
-                result.append(TclStep.value_to_tcl(v_key))
-                result.append(TclStep.value_to_tcl(v_value))
-            return TclUtils.join(result)
-        elif isinstance(value, Iterable) and not is_string(value):
-            result = []
-            for item in value:
-                result.append(TclStep.value_to_tcl(item))
-            return TclUtils.join(result)
-        elif isinstance(value, Enum):
-            return value.name
-        elif isinstance(value, bool):
-            return "1" if value else "0"
-        elif isinstance(value, Decimal):
-            if value.to_integral_value() == value:
-                return f"{value:.1f}"
-            return str(value)
-        elif isinstance(value, int):
-            return str(value)
-        else:
-            return str(value)
+        return TclUtils.value_to_tcl(value)
 
     @protected
     @abstractmethod
@@ -103,10 +65,9 @@ class TclStep(Step):
         """
         :returns: A path to the Tcl script to be run by this step.
         """
-        pass
 
     @protected
-    def get_command(self) -> List[str]:
+    def get_command(self) -> list[str]:
         """
         This command should be overridden by subclasses and replaced with a
         command incorporating the  appropriate tool: e.g. ``openroad``,
@@ -155,16 +116,16 @@ class TclStep(Step):
         macro_lefs = self.toolbox.get_macro_views(self.config, DesignFormat.LEF)
         env["MACRO_LEFS"] = TclUtils.join([str(lef) for lef in macro_lefs])
 
-        for element in self.config.keys():
+        for element in self.config:
             value = self.config[element]
             if value is None:
                 continue
-            env[element] = TclStep.value_to_tcl(value)
+            env[element] = TclUtils.value_to_tcl(value)
 
         for input in self.inputs:
             key = f"CURRENT_{input.id.upper()}"
             if input_path := state.get_by_df(input):
-                env[key] = TclStep.value_to_tcl(input_path)
+                env[key] = TclUtils.value_to_tcl(input_path)
 
         for output in self.outputs:
             if output.multiple:
@@ -176,7 +137,7 @@ class TclStep(Step):
         return env
 
     @protected
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         """
         This overridden :meth:`run` function prepares configuration variables and
         inputs for use with Tcl: specifically, it converts them all to
@@ -227,8 +188,8 @@ class TclStep(Step):
 
     def _reroute_env(
         self,
-        env: Dict[str, str],
-        report_dir: Optional[Union[str, os.PathLike]] = None,
+        env: dict[str, str],
+        report_dir: str | os.PathLike | None = None,
     ):
         thread_postfix = f"_{threading.current_thread().name}"
         if threading.current_thread() is threading.main_thread():
@@ -247,7 +208,7 @@ class TclStep(Step):
             "PDK",
             "_TCL_ENV_IN",
         ]
-        env_in: List[Tuple[str, str]] = list(env.items())
+        env_in: list[tuple[str, str]] = list(env.items())
 
         # Create new "blank" env dict
         #
@@ -266,7 +227,7 @@ class TclStep(Step):
                     env[key] = value
                 else:
                     f.write(
-                        f"set ::env({key}) {TclUtils.escape(TclStep.value_to_tcl(value))}\n"
+                        f"set ::env({key}) {TclUtils.escape(TclUtils.value_to_tcl(value))}\n"
                     )
         env["_TCL_ENV_IN"] = env_in_file
         return env
@@ -274,13 +235,13 @@ class TclStep(Step):
     @protected
     def run_subprocess(
         self,
-        cmd: Sequence[Union[str, os.PathLike]],
-        log_to: Optional[Union[str, os.PathLike]] = None,
+        cmd: Sequence[str | os.PathLike],
+        log_to: str | os.PathLike | None = None,
         silent: bool = False,
-        report_dir: Optional[Union[str, os.PathLike]] = None,
-        env: Optional[Dict[str, str]] = None,
+        report_dir: str | os.PathLike | None = None,
+        env: dict[str, str] | None = None,
         **kwargs,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         if env is not None:
             env = self._reroute_env(env, report_dir=report_dir)
         return super().run_subprocess(

@@ -11,7 +11,7 @@
   librelane,
   git,
   zsh,
-  silver-searcher,
+  silver-searcher-ng,
   coreutils,
 }:
 let
@@ -27,7 +27,7 @@ createDockerImage {
   extraPkgs = with dockerTools; [
     git
     zsh
-    silver-searcher
+    silver-searcher-ng
 
     librelane-env
   ];
@@ -35,7 +35,8 @@ createDockerImage {
     extra-experimental-features = "nix-command flakes repl-flake";
   };
   maxLayers = 2;
-  channelURL = "https://nixos.org/channels/nixos-23.11";
+
+  channelURL = "https://nixos.org/channels/nixos-26.11";
 
   image-created = "now";
   image-extraCommands = ''

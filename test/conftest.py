@@ -1,3 +1,7 @@
+# Copyright 2026 LibreLane Contributors
+#
+# Adapted from OpenLane 2
+#
 # Copyright 2023 Efabless Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -11,20 +15,21 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-import logging
 import os
-import tempfile
-from shutil import rmtree
-from unittest import mock
+import pathlib
+import re
+import shutil
+from collections.abc import Callable, Iterable
 from decimal import Decimal
-from typing import Any, Literal, Optional, Iterable, Callable, List, Dict
+from typing import Any, Literal
+from unittest import mock
 
 import pytest
-from pyfakefs.fake_filesystem_unittest import Patcher
 from _pytest.fixtures import SubRequest
+from pyfakefs.fake_filesystem_unittest import Patcher
 
-from librelane.config import Variable, Macro
-from librelane.common import Path, GenericDict
+from librelane.common import GenericDict, Path
+from librelane.config import Macro, Variable
 
 
 def pytest_assertrepr_compare(op, left, right):
@@ -36,19 +41,29 @@ def pytest_assertrepr_compare(op, left, right):
         for key in set(left_d.keys()).union(right_d.keys()):
             if left_d.get(key) != right_d.get(key):
                 return_value.append(
-                    f"  * mismatched values for '{key}': {repr(left_d.get(key))} vs. {repr(right_d.get(key))}"
+                    f"  * mismatched values for '{key}': {left_d.get(key)!r} vs. {right_d.get(key)!r}"
                 )
         return return_value
 
 
 @pytest.fixture
 def _mock_conf_fs():
+    from librelane.common import TclUtils
+
     with Patcher() as patcher:
+
+        def _eval_env_file_patch(env_in, tcl_in):
+            with open(tcl_in, encoding="utf8") as f:
+                return TclUtils._eval_env(env_in, f.read())
+
+        TclUtils._eval_env_file = _eval_env_file_patch
         patcher.fs.create_dir("/cwd/src")
+        patcher.fs.create_dir("/cwd/src2")
         patcher.fs.create_file("/cwd/src/a.v")
         patcher.fs.create_file("/cwd/src/b.v")
         patcher.fs.create_dir("/cwd/spef")
         patcher.fs.create_file("/cwd/spef/b.spef")
+        patcher.fs.create_file("/cwd/src2/whatever_top.v")
         patcher.fs.create_file(
             "/pdk/dummy/libs.tech/librelane/config.tcl",
             contents="""
@@ -88,7 +103,7 @@ def _mock_conf_fs():
         yield
 
 
-class chdir(object):
+class chdir:
     def __init__(self, path):
         self.path = path
         self.previous = None
@@ -103,17 +118,23 @@ class chdir(object):
             raise exc_value
 
 
+NAME_DIR_DIVIDERS = re.compile(r"[\[\/\]]")
+
+
 @pytest.fixture
-def _chdir_tmp(request: SubRequest):
-    if not request.config.option.keep_tmp:
-        with tempfile.TemporaryDirectory(prefix="librelane_test_") as dir, chdir(dir):
-            yield
-    else:
-        dir = tempfile.mkdtemp(prefix="librelane_test_")
-        with chdir(dir):
-            logging.info(f"\nTMP: {dir}")
-            yield
-            logging.info(f"\nTMP: {dir}")
+def _chdir_test_rundir(request: SubRequest):
+    runs_dir = pathlib.Path(__file__).resolve().parent / "runs"
+    name_escaped = (
+        NAME_DIR_DIVIDERS.sub("__", request.node.name).strip("_").replace(".", "-")
+    )
+    run_dir = runs_dir / name_escaped
+    try:
+        shutil.rmtree(run_dir)
+    except FileNotFoundError:
+        pass
+    run_dir.mkdir(parents=True, exist_ok=True)
+    with chdir(run_dir):
+        yield
 
 
 MOCK_PDK_VARS = [
@@ -132,7 +153,7 @@ MOCK_PDK_VARS = [
     ),
     Variable(
         "TECH_LEFS",
-        Dict[str, Path],
+        dict[str, Path],
         description="x",
         pdk=True,
     ),
@@ -145,7 +166,7 @@ MOCK_PDK_VARS = [
     ),
     Variable(
         "RANDOM_ARRAY",
-        Optional[List[str]],
+        list[str] | None,
         description="x",
     ),
 ]
@@ -172,7 +193,7 @@ MOCK_FLOW_VARS = [
     ),
     Variable(
         "VERILOG_FILES",
-        List[Path],
+        list[Path],
         description="x",
     ),
     Variable(
@@ -195,7 +216,7 @@ MOCK_FLOW_VARS = [
     ),
     Variable(
         "MACROS",
-        Optional[Dict[str, Macro]],
+        dict[str, Macro] | None,
         description="x",
         default=None,
     ),
@@ -203,7 +224,7 @@ MOCK_FLOW_VARS = [
 COMMON_FLOW_VARS = MOCK_PDK_VARS + MOCK_FLOW_VARS
 
 
-def mock_variables(patch_in_objects: Optional[Iterable[Any]] = None):
+def mock_variables(patch_in_objects: Iterable[Any] | None = None):
     from librelane.config import config
 
     if patch_in_objects is None:
@@ -261,7 +282,7 @@ def mock_config():
     return mock_config
 
 
-class MockProgress(object):
+class MockProgress:
     def __init__(self, *args, **kwargs):
         self.add_task_called_count = 0
         self.start_called_count = 0
@@ -283,9 +304,9 @@ class MockProgress(object):
     def update(
         self,
         _,
-        description: Optional[str] = None,
-        total: Optional[int] = None,
-        completed: Optional[float] = None,
+        description: str | None = None,
+        total: int | None = None,
+        completed: float | None = None,
     ):
         if total_stages := total:
             self.total = total_stages
@@ -316,7 +337,7 @@ def pytest_addoption(parser):
     parser.addoption("--pdk-root", action="store", default=None)
     parser.addoption(
         "--keep-tmp", action="store_true", default=False
-    )  # add --log-cli-level=INFO so that the tmp being kept is printed
+    )  # does nothing, kept for muscle memory/backcompat
     parser.addoption(
         "--create-reproducible-on-fail", action="store_true", default=False
     )

@@ -15,23 +15,25 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import fnmatch
+import io
 import os
 import re
-import io
-import sys
-import json
-import fnmatch
+import shlex
 import shutil
-from decimal import Decimal
+import site
+import subprocess
+import sys
 from abc import abstractmethod
-from typing import List, Literal, Optional, Set, Tuple
+from typing import ClassVar, Literal
 
-from .step import ViewsUpdate, MetricsUpdate, Step
-
-from ..config import Variable
-from ..state import State, DesignFormat
-from ..logging import debug, verbose
 from ..common import Path, get_script_dir, process_list_file
+from ..common.serialize import json_dumpp, json_loadp
+from ..config import Variable
+from ..logging import debug, verbose
+from ..state import DesignFormat, State
+from .common import PythonLaunchInfo
+from .step import MetricsUpdate, Step, StepException, ViewsUpdate
 
 starts_with_whitespace = re.compile(r"^\s+.+$")
 
@@ -39,8 +41,8 @@ yosys_cell_rx = r"cell\s+\S+\s+\((\S+)\)"
 
 
 def _check_any_tristate(
-    cells: List[str],
-    tristate_patterns: List[str],
+    cells: list[str],
+    tristate_patterns: list[str],
 ):
     for cell in cells:
         for tristate_pattern in tristate_patterns:
@@ -52,7 +54,7 @@ def _check_any_tristate(
 
 def _parse_yosys_check(
     report: io.TextIOBase,
-    tristate_patterns: Optional[List[str]] = None,
+    tristate_patterns: list[str] | None = None,
     tristate_okay: bool = False,
     elaborate_only: bool = False,
 ) -> int:
@@ -64,7 +66,7 @@ def _parse_yosys_check(
     tristate_patterns = tristate_patterns or []
 
     for line in report:
-        if line.startswith("Warning:") or line.startswith("Found and reported"):
+        if line.startswith(("Warning:", "Found and reported")):
             last_warning = current_warning
             current_warning = line
             if last_warning is None:
@@ -98,30 +100,30 @@ def _parse_yosys_check(
 verilog_rtl_cfg_vars = [
     Variable(
         "VERILOG_FILES",
-        List[Path],
+        list[Path],
         "The paths of the design's Verilog files.",
     ),
     Variable(
         "VERILOG_DEFINES",
-        Optional[List[str]],
+        list[str] | None,
         "Preprocessor defines for input Verilog files.",
         deprecated_names=["SYNTH_DEFINES"],
     ),
     Variable(
         "VERILOG_POWER_DEFINE",
-        Optional[str],
+        str | None,
         "Specifies the name of the define used to guard power and ground connections in the input RTL.",
         deprecated_names=["SYNTH_USE_PG_PINS_DEFINES", "SYNTH_POWER_DEFINE"],
         default="USE_POWER_PINS",
     ),
     Variable(
         "VERILOG_INCLUDE_DIRS",
-        Optional[List[Path]],
+        list[Path] | None,
         "Specifies the Verilog `include` directories.",
     ),
     Variable(
         "SYNTH_PARAMETERS",
-        Optional[List[str]],
+        list[str] | None,
         "Key-value pairs to be `chparam`ed in Yosys, in the format `key1=value1`.",
     ),
     Variable(
@@ -133,7 +135,7 @@ verilog_rtl_cfg_vars = [
     ),
     Variable(
         "SLANG_ARGUMENTS",
-        Optional[List[str]],
+        list[str] | None,
         "Pass arguments to the Slang frontend.",
     ),
 ]
@@ -146,9 +148,7 @@ DesignFormat(
 ).register()
 
 
-def _validate_icg(
-    variable: Variable, input: Optional[str], warning_list_ref: List[str]
-):
+def _validate_icg(variable: Variable, input: str | None, warning_list_ref: list[str]):
     if input is not None:
         components = input.split("/")
         if len(components) != 4:
@@ -162,57 +162,63 @@ class PyosysStep(Step):
     config_vars = [
         Variable(
             "SYNTH_LATCH_MAP",
-            Optional[Path],
+            Path | None,
             "A path to a file containing the latch mapping for Yosys.",
             pdk=True,
         ),
         Variable(
             "SYNTH_TRISTATE_MAP",
-            Optional[Path],
+            Path | None,
             "A path to a file containing the tri-state buffer mapping for Yosys.",
             deprecated_names=["TRISTATE_BUFFER_MAP"],
             pdk=True,
         ),
         Variable(
             "SYNTH_CSA_MAP",
-            Optional[Path],
+            Path | None,
             "A path to a file containing the carry-select adder mapping for Yosys.",
             deprecated_names=["CARRY_SELECT_ADDER_MAP"],
             pdk=True,
         ),
         Variable(
             "SYNTH_RCA_MAP",
-            Optional[Path],
+            Path | None,
             "A path to a file containing the ripple-carry adder mapping for Yosys.",
             deprecated_names=["RIPPLE_CARRY_ADDER_MAP"],
             pdk=True,
         ),
         Variable(
             "SYNTH_FA_MAP",
-            Optional[Path],
+            Path | None,
             "A path to a file containing the full adder mapping for Yosys.",
             deprecated_names=["FULL_ADDER_MAP"],
             pdk=True,
         ),
         Variable(
             "SYNTH_CLOCKGATE_MIN_WIDTH",
-            Optional[int],
+            int | None,
             "If set to a value, a group of flip-flops with size >= SYNTH_CLOCKGATE_MIN_WIDTH and an enable signal are clock-gated instead.",
             deprecated_names=[("USE_LIGHTER", lambda x: 1 if x else None)],
         ),
         Variable(
             "SYNTH_CLOCKGATE_POSEDGE_ICG",
-            Optional[str],
+            str | None,
             "The integrated clock gate cell used for positive-edge flip-flops, in the format `<cell>/<active-high clock enable port>/<clk port>/<gated clk port>`.",
             pdk=True,
             validator=_validate_icg,
         ),
         Variable(
             "SYNTH_CLOCKGATE_NEGEDGE_ICG",
-            Optional[str],
+            str | None,
             "The integrated clock gate cell used for positive-edge flip-flops, in the format `<cell>/<active-high clock enable port>/<clk port>/<gated clk port>`.",
             pdk=True,
             validator=_validate_icg,
+        ),
+        Variable(
+            "SYNTH_CLOCKGATE_TIE_LO",
+            str | None,
+            "Port of the integrated clock gate cell to be tied to zero. Intended for DFT scan-enable pins.",
+            pdk=True,
         ),
         Variable(
             "YOSYS_LOG_LEVEL",
@@ -222,7 +228,7 @@ class PyosysStep(Step):
         ),
         Variable(
             "SYNTH_CORNER",
-            Optional[str],
+            str | None,
             "A fully qualified IPVT corner to use during synthesis. If unspecified, the value for `DEFAULT_CORNER` from the PDK will be used.",
             pdk=True,
         ),
@@ -232,34 +238,98 @@ class PyosysStep(Step):
             "Generate a graphviz DOT file for the design. This will fail on a completely empty design.",
             default=False,
         ),
+        Variable(
+            "SYNTH_STAT_STDCELLS_ONLY",
+            bool,
+            "If set to false, allows Yosys `stat` calls to factor in Macro .lib files and `EXTRA_LIBS`.",
+            default=True,
+        ),
     ]
 
     @classmethod
     def get_yosys_path(Self) -> str:
-        return os.getenv("_LLN_OVERRIDE_YOSYS", "yosys")
+        yosys_bin = os.getenv("_LLN_OVERRIDE_YOSYS", "yosys")
+        if "google.colab" in sys.modules:
+            # HACK: Get Colab working
+            yosys_bin = shutil.which("yosys") or yosys_bin
+        return yosys_bin
 
     @abstractmethod
     def get_script_path(self) -> str:
         pass
 
-    def get_command(self, state_in: State) -> List[str]:
-        script_path = self.get_script_path()
-        # HACK: Get Colab working
-        yosys_bin = self.get_yosys_path()
-        if "google.colab" in sys.modules:
-            yosys_bin = shutil.which("yosys") or "yosys"
-        cmd = [yosys_bin, "-y", script_path]
-        if self.config["YOSYS_LOG_LEVEL"] != "ALL":
-            cmd += ["-Q"]
-        if self.config["YOSYS_LOG_LEVEL"] == "WARNING":
-            cmd += ["-q"]
-        elif self.config["YOSYS_LOG_LEVEL"] == "ERROR":
-            cmd += ["-qq"]
-        cmd += ["--"]
+    _python_launch_info_cached: ClassVar[PythonLaunchInfo | None] = None
+
+    @classmethod
+    def get_launch_info(Self) -> PythonLaunchInfo:
+        if Self._python_launch_info_cached is not None:
+            return Self._python_launch_info_cached
+        # top priority: yosys binary likely doesn't have requisite libraries
+        tried = []
+        last_cmd = [
+            sys.executable,
+            "-c",
+            "from pyosys import libyosys as ys",
+        ]
+        # HACK: Re-propagate NIX_PYTHONPATH
+        # See https://github.com/NixOS/nixpkgs/issues/23676
+        env = os.environ.copy()
+        env["NIX_PYTHONPATH"] = ":".join(site.getsitepackages() + sys.path)
+        python_exec_test = subprocess.call(
+            last_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+        if python_exec_test == 0:
+            Self._python_launch_info_cached = PythonLaunchInfo((sys.executable,), False)
+            return Self._python_launch_info_cached
+
+        tried.append(shlex.join(last_cmd))
+
+        yosys_bin = Self.get_yosys_path()
+        last_cmd = [yosys_bin, "-y", "/dev/stdin"]
+        try:
+            native_exec_test_p = subprocess.Popen(
+                last_cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf8",
+            )
+            assert native_exec_test_p.stdin is not None
+            native_exec_test_p.stdin.write("from pyosys import libyosys as ys\n")
+            native_exec_test_p.stdin.close()
+            native_exec_test = native_exec_test_p.wait()
+            if native_exec_test == 0:
+                Self._python_launch_info_cached = PythonLaunchInfo(
+                    (yosys_bin, "-y"),
+                    True,
+                )
+                return Self._python_launch_info_cached
+        except FileNotFoundError:
+            pass
+
+        tried.append(shlex.join(last_cmd))
+
+        msg = "\n* ".join(("Failed to run Python scripts using Yosys. Tried:", *tried))
+        raise StepException(msg)
+
+    def get_command(self, state_in: State) -> list[str]:
+        launch_info = self.get_launch_info()
+        cmd = [*launch_info.args, self.get_script_path()]
+        if launch_info.built_in_interpreter:
+            if self.config["YOSYS_LOG_LEVEL"] != "ALL":
+                cmd += ["-Q"]
+            if self.config["YOSYS_LOG_LEVEL"] == "WARNING":
+                cmd += ["-q"]
+            elif self.config["YOSYS_LOG_LEVEL"] == "ERROR":
+                cmd += ["-qq"]
+            cmd += ["--"]
         cmd += ["--config-in", os.path.join(self.step_dir, "config.json")]
         return cmd
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         cmd = self.get_command(state_in)
         kwargs, env = self.extract_env(kwargs)
         # HACK: Get Colab working
@@ -268,7 +338,11 @@ class PyosysStep(Step):
         env["PYTHONPATH"] = ":".join(
             (env.get("PYTHONPATH", ""), os.path.join(get_script_dir(), "pyosys"))
         )
-        subprocess_result = super().run_subprocess(cmd, env=env, **kwargs)
+        if not self.get_launch_info().built_in_interpreter:
+            # HACK: Re-propagate NIX_PYTHONPATH
+            # See https://github.com/NixOS/nixpkgs/issues/23676
+            env["NIX_PYTHONPATH"] = ":".join(site.getsitepackages() + sys.path)
+        subprocess_result = self.run_subprocess(cmd, env=env, **kwargs)
         return {}, subprocess_result["generated_metrics"]
 
 
@@ -277,12 +351,15 @@ class VerilogStep(PyosysStep):
 
     config_vars = PyosysStep.config_vars + verilog_rtl_cfg_vars
 
-    def get_command(self, state_in: State) -> List[str]:
+    def get_command(self, state_in: State) -> list[str]:
         cmd = super().get_command(state_in)
 
         blackbox_models = []
         scl_lib_list = self.toolbox.filter_views(
-            self.config, self.config["LIB"], self.config.get("SYNTH_CORNER")
+            self.config, self.config["CELL_LIBS"], self.config.get("SYNTH_CORNER")
+        )
+        pad_lib_list = self.toolbox.filter_views(
+            self.config, self.config["PAD_LIBS"], self.config.get("SYNTH_CORNER")
         )
         pad_lib_list = []
         if pad_libs := self.config.get("PAD_LIBS"):
@@ -293,22 +370,18 @@ class VerilogStep(PyosysStep):
         # Try your best to use powered blackbox models if power_defines is true
         if self.power_defines:
             if self.config["CELL_VERILOG_MODELS"] is not None:
-                blackbox_models.extend(
-                    [
-                        self.toolbox.create_blackbox_model(
-                            frozenset(self.config["CELL_VERILOG_MODELS"]),
-                            frozenset(["USE_POWER_PINS"]),
-                        )
-                    ]
+                blackbox_models.append(
+                    self.toolbox.create_blackbox_model(
+                        frozenset(self.config["CELL_VERILOG_MODELS"]),
+                        frozenset(["USE_POWER_PINS"]),
+                    )
                 )
             if self.config["PAD_VERILOG_MODELS"] is not None:
-                blackbox_models.extend(
-                    [
-                        self.toolbox.create_blackbox_model(
-                            frozenset(self.config["PAD_VERILOG_MODELS"]),
-                            frozenset(["USE_POWER_PINS"]),
-                        )
-                    ]
+                blackbox_models.append(
+                    self.toolbox.create_blackbox_model(
+                        frozenset(self.config["PAD_VERILOG_MODELS"]),
+                        frozenset(["USE_POWER_PINS"]),
+                    )
                 )
         else:
             # Fall back to scl_lib_list and pad_lib_list if you cant
@@ -335,24 +408,36 @@ class VerilogStep(PyosysStep):
         ):
             blackbox_models.append(str(view))
 
+        macro_libs = self.toolbox.get_macro_views(self.config, DesignFormat.lib)
+
         if libs := self.config.get("EXTRA_LIBS"):
+            macro_libs.extend(libs)
             blackbox_models.extend(str(f) for f in libs)
         if models := self.config.get("EXTRA_VERILOG_MODELS"):
             blackbox_models.extend(str(f) for f in models)
 
-        excluded_cells: Set[str] = set(self.config["EXTRA_EXCLUDED_CELLS"] or [])
-        excluded_cells.update(
+        excluded_cell_patterns: set[str] = set(
+            self.config["EXTRA_EXCLUDED_CELLS"] or []
+        )
+        excluded_cell_patterns.update(
             process_list_file(self.config["SYNTH_EXCLUDED_CELL_FILE"])
         )
-        excluded_cells.update(process_list_file(self.config["PNR_EXCLUDED_CELL_FILE"]))
-
-        libs_synth = self.toolbox.remove_cells_from_lib(
-            frozenset([str(lib) for lib in scl_lib_list + pad_lib_list]),
-            excluded_cells=frozenset(excluded_cells),
+        excluded_cell_patterns.update(
+            process_list_file(self.config["PNR_EXCLUDED_CELL_FILE"])
         )
+
+        libs_synth = [str(p) for p in scl_lib_list + pad_lib_list]
+        all_libs = [str(p) for p in libs_synth + macro_libs]
         extra_path = os.path.join(self.step_dir, "extra.json")
-        with open(extra_path, "w") as f:
-            json.dump({"blackbox_models": blackbox_models, "libs_synth": libs_synth}, f)
+        json_dumpp(
+            {
+                "blackbox_models": blackbox_models,
+                "libs_synth": libs_synth,
+                "all_libs": all_libs,
+                "excluded_cell_patterns": list(excluded_cell_patterns),
+            },
+            extra_path,
+        )
         cmd.extend(["--extra-in", extra_path])
         return cmd
 
@@ -379,14 +464,14 @@ class JsonHeader(VerilogStep):
     def get_script_path(self) -> str:
         return os.path.join(get_script_dir(), "pyosys", "json_header.py")
 
-    def get_command(self, state_in: State) -> List[str]:
+    def get_command(self, state_in: State) -> list[str]:
         out_file = os.path.join(
             self.step_dir,
             f"{self.config['DESIGN_NAME']}.{DesignFormat.JSON_HEADER.extension}",
         )
         return super().get_command(state_in) + ["--output", out_file]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         out_file = os.path.join(
             self.step_dir,
             f"{self.config['DESIGN_NAME']}.{DesignFormat.JSON_HEADER.extension}",
@@ -414,8 +499,26 @@ class SynthesisCommon(VerilogStep):
             default=False,
         ),
         Variable(
+            "SYNTH_ABC_NEW",
+            bool,
+            "Experimental: Use the abc_new pass instead of abc, with the default synthesis strategy from Yosys.",
+            default=False,
+        ),
+        Variable(
+            "SYNTH_ABC_DFF",
+            bool,
+            "Passes D-flipflop cells through ABC for optimization (which can for example, eliminate identical flip-flops). Has no effect if SYNTH_ABC_NEW is true.",
+            default=False,
+        ),
+        Variable(
+            "SYNTH_ABC_STRATEGY_SCRIPT",
+            Path | None,
+            "Custom ABC strategy script, overriding the script generated by the SYNTH_STRATEGY.",
+        ),
+        Variable(
             "SYNTH_STRATEGY",
             Literal[
+                "DEFAULT",
                 "AREA 0",
                 "AREA 1",
                 "AREA 2",
@@ -426,44 +529,44 @@ class SynthesisCommon(VerilogStep):
                 "DELAY 3",
                 "DELAY 4",
             ],
-            "Strategies for abc logic synthesis and technology mapping. AREA strategies usually result in a more compact design, while DELAY strategies usually result in a design that runs at a higher frequency. Please note that there is no way to know which strategy is the best before trying them.",
-            default="AREA 0",
+            "Strategies for abc logic synthesis and technology mapping. DEFAULT uses whichever script Yosys applies by default. AREA strategies usually result in a more compact design, while DELAY strategies usually result in a design that runs at a higher frequency. Please note that there is no way to know which strategy is the best before trying them. Has no effect if SYNTH_ABC_STRATEGY_SCRIPT is set. While marked experimental, SYNTH_ABC_NEW will always use DEFAULT.",
+            default="DELAY 4",
         ),
         Variable(
             "SYNTH_ABC_BUFFERING",
             bool,
-            "Enables `abc` cell buffering.",
+            "Enables `abc` cell buffering. Has no effect if either SYNTH_ABC_NEW is true or SYNTH_ABC_STRATEGY_SCRIPT is set.",
             default=False,
             deprecated_names=["SYNTH_BUFFERING"],
         ),
         Variable(
             "SYNTH_ABC_LEGACY_REFACTOR",
             bool,
-            "Replaces the ABC command `drf -l` with `refactor` which matches older versions of LibreLane but is more unstable.",
+            "Replaces the ABC command `drf -l` with `refactor` which matches older versions of LibreLane but is more unstable. Has no effect if either SYNTH_ABC_NEW is true or SYNTH_ABC_STRATEGY_SCRIPT is set.",
             default=False,
         ),
         Variable(
             "SYNTH_ABC_LEGACY_REWRITE",
             bool,
-            "Replaces the ABC command `drw -l` with `rewrite` which matches older versions of LibreLane but is more unstable.",
+            "Replaces the ABC command `drw -l` with `rewrite` which matches older versions of LibreLane but is more unstable. Has no effect if either SYNTH_ABC_NEW is true or SYNTH_ABC_STRATEGY_SCRIPT is set.",
             default=False,
         ),
         Variable(
-            "SYNTH_ABC_DFF",
+            "SYNTH_ABC_USE_MFS",
             bool,
-            "Passes D-flipflop cells through ABC for optimization (which can for example, eliminate identical flip-flops).",
-            default=False,
+            "Toggles use of the mfs command, which attempts to optimize the network in strategies other than AREA 3 or DELAY 4. Has no effect if either SYNTH_ABC_NEW is true or SYNTH_ABC_STRATEGY_SCRIPT is set.",
+            default=True,
         ),
         Variable(
             "SYNTH_ABC_USE_MFS3",
             bool,
-            "Experimental: attempts a SAT-based remapping in all area and delay strategies before 'retime', which may improve PPA results.",
+            "Experimental: attempts a SAT-based remapping in all area and delay strategies before 'retime', which may improve PPA results. Has no effect if either SYNTH_ABC_NEW is true or SYNTH_ABC_STRATEGY_SCRIPT is set.",
             default=False,
         ),
         Variable(
             "SYNTH_ABC_AREA_USE_NF",
             bool,
-            "Experimental: uses the &nf delay-based mapper with a very high value instead of the amap area mapper, which may be better in some scenarios at recovering area.",
+            "Experimental: uses the &nf delay-based mapper with a very high value instead of the amap area mapper, which may be better in some scenarios at recovering area. Has no effect if  either SYNTH_ABC_NEW is true or SYNTH_ABC_STRATEGY_SCRIPT is set.",
             default=False,
         ),
         Variable(
@@ -501,17 +604,17 @@ class SynthesisCommon(VerilogStep):
         ),
         Variable(
             "SYNTH_KEEP_HIERARCHY_MIN_COST",
-            Optional[int],
+            int | None,
             "Sets the 'keep_hierarchy' attribute on modules where the gate count is estimated to exceed the specified threshold. This prevents larger modules from being flattened. This variable only affects the design when 'flatten' is called through `SYNTH_HIERARCHY_MODE`.",
         ),
         Variable(
             "SYNTH_KEEP_HIERARCHY_INSTANCES",
-            Optional[List[str]],
+            list[str] | None,
             "A list of instances for which to set the 'keep_hierarchy' attribute. This variable only affects the design when 'flatten' is called through `SYNTH_HIERARCHY_MODE`.",
         ),
         Variable(
             "SYNTH_KEEP_HIERARCHY_MODULES",
-            Optional[List[str]],
+            list[str] | None,
             "A list of modules for which to set the 'keep_hierarchy' attribute. This variable only affects the design when 'flatten' is called through `SYNTH_HIERARCHY_MODE`.",
         ),
         Variable(
@@ -528,7 +631,7 @@ class SynthesisCommon(VerilogStep):
         ),
         Variable(
             "SYNTH_EXTRA_MAPPING_FILE",
-            Optional[Path],
+            Path | None,
             "Points to an extra techmap file for yosys that runs right after yosys `synth` before generic techmap.",
         ),
         Variable(
@@ -541,11 +644,11 @@ class SynthesisCommon(VerilogStep):
             "SYNTH_MUL_BOOTH",
             bool,
             "Runs the booth pass as part of synthesis: See https://yosyshq.readthedocs.io/projects/yosys/en/latest/cmd/booth.html",
-            default=False,
+            default=True,
         ),
         Variable(
             "SYNTH_TIE_UNDEFINED",
-            Optional[Literal["high", "low"]],
+            Literal["high", "low"] | None,
             "Whether to tie undefined values low or high. Explicitly provide null if you wish to simply leave them undriven.",
             default="low",
         ),
@@ -561,9 +664,15 @@ class SynthesisCommon(VerilogStep):
             "If true, vectors with the shape [0:0] are converted to normal wires in the netlist. If disabled, even one-width pins will be suffixed [0] in the layout when imported by most PnR tools.",
             default=True,
         ),
+        Variable(
+            "SYNTH_ARITH_TREE",
+            bool,
+            "Runs the arith_tree pass as part of synthesis: See https://yosyshq.readthedocs.io/projects/yosys/en/latest/cmd/index_passes_techmap.html#cmd-arith_tree",
+            default=True,
+        ),
         # Variable(
         #     "SYNTH_SDC_FILE",
-        #     Optional[Path],
+        #     Path | None,
         #     "Specifies the SDC file read during all Synthesis steps",
         # ),
     ]
@@ -571,14 +680,14 @@ class SynthesisCommon(VerilogStep):
     def get_script_path(self) -> str:
         return os.path.join(get_script_dir(), "pyosys", "synthesize.py")
 
-    def get_command(self, state_in: State) -> List[str]:
+    def get_command(self, state_in: State) -> list[str]:
         out_file = os.path.join(
             self.step_dir,
             f"{self.config['DESIGN_NAME']}.{DesignFormat.NETLIST.extension}",
         )
         return super().get_command(state_in) + ["--output", out_file]
 
-    def run(self, state_in: State, **kwargs) -> Tuple[ViewsUpdate, MetricsUpdate]:
+    def run(self, state_in: State, **kwargs) -> tuple[ViewsUpdate, MetricsUpdate]:
         out_file = os.path.join(
             self.step_dir,
             f"{self.config['DESIGN_NAME']}.{DesignFormat.NETLIST.extension}",
@@ -587,8 +696,7 @@ class SynthesisCommon(VerilogStep):
         view_updates, metric_updates = super().run(state_in, **kwargs)
 
         stats_file = os.path.join(self.step_dir, "reports", "stat.json")
-        with open(stats_file, encoding="utf8") as f:
-            stats = json.load(f, parse_float=Decimal)
+        stats: dict = json_loadp(stats_file)  # type: ignore
 
         metric_updates["design__instance__count"] = stats["design"]["num_cells"]
         if chip_area := stats["design"].get("area"):  # needs nonzero area
@@ -597,7 +705,7 @@ class SynthesisCommon(VerilogStep):
         cells = stats["design"]["num_cells_by_type"]
         safe = ["$assert"]
         unmapped_cells = [
-            cells[y] for y in cells.keys() if y not in safe and y.startswith("$")
+            v for (k, v) in cells.items() if k not in safe and k.startswith("$")
         ]
         metric_updates["design__instance_unmapped__count"] = sum(unmapped_cells)
 
@@ -607,13 +715,18 @@ class SynthesisCommon(VerilogStep):
         ]
         metric_updates["synthesis__check_error__count"] = 0
         for check_error_count_file in check_report_files:
-            if os.path.exists(check_error_count_file):
-                metric_updates["synthesis__check_error__count"] += _parse_yosys_check(
-                    open(check_error_count_file),
-                    self.config["TRISTATE_CELLS"],
-                    self.config["SYNTH_CHECKS_ALLOW_TRISTATE"],
-                    self.config["SYNTH_ELABORATE_ONLY"],
-                )
+            try:
+                with open(check_error_count_file, encoding="utf8") as f:
+                    metric_updates["synthesis__check_error__count"] += (
+                        _parse_yosys_check(
+                            f,
+                            self.config["TRISTATE_CELLS"],
+                            self.config["SYNTH_CHECKS_ALLOW_TRISTATE"],
+                            self.config["SYNTH_ELABORATE_ONLY"],
+                        )
+                    )
+            except FileNotFoundError:
+                pass
 
         view_updates[DesignFormat.NETLIST] = Path(out_file)
 
@@ -697,12 +810,12 @@ class VHDLSynthesis(SynthesisCommon):
     config_vars = SynthesisCommon.config_vars + [
         Variable(
             "VHDL_FILES",
-            List[Path],
+            list[Path],
             "The paths of the design's VHDL files.",
         ),
         Variable(
             "GHDL_ARGUMENTS",
-            Optional[List[str]],
+            list[str] | None,
             "Pass arguments to the ghdl frontend.",
         ),
     ]

@@ -8,8 +8,10 @@
   fetchFromGitHub,
   nix-gitignore,
   # Tools
+  gdsfill,
   klayout-app,
   libparse,
+  minitcl,
   magic-vlsi,
   netgen,
   opensta,
@@ -22,16 +24,12 @@
   yosys,
   yosys-sby,
   yosys-eqy,
-  yosys-slang,
   yosys-ghdl,
   yosys-plugin-set ? [
     yosys-sby
     yosys-eqy
-    yosys-slang
   ]
-  ++ lib.optionals (lib.lists.any (
-    el: el == clangStdenv.hostPlatform.system
-  ) yosys-ghdl.meta.platforms) [ yosys-ghdl ],
+  ++ lib.optionals (lib.meta.availableOn clangStdenv.hostPlatform yosys-ghdl) [ yosys-ghdl ],
   extra-yosys-plugins ? [ ],
   # Python
   buildPythonPackage,
@@ -42,8 +40,7 @@
   pyyaml,
   yamlcore,
   rich,
-  requests,
-  tkinter,
+  httpx2,
   lxml,
   deprecated,
   psutil,
@@ -81,6 +78,7 @@ let
     ];
 
     includedTools = lib.map lib.getBin [
+      gdsfill
       opensta
       yosys-env
       openroad-env
@@ -102,12 +100,12 @@ let
       pyyaml
       yamlcore
       rich
-      requests
+      httpx2
       ciel
-      tkinter
       lxml
       deprecated
       libparse
+      minitcl
       psutil
       klayout
       rapidfuzz
@@ -125,7 +123,10 @@ let
 
     # Make PATH available to LibreLane subprocesses
     makeWrapperArgs = [
-      "--prefix PATH : ${self.computed_PATH}"
+      "--prefix"
+      "PATH"
+      ":"
+      "${self.computed_PATH}"
     ];
 
     meta = {

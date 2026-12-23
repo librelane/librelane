@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # Copyright 2020-2022 Efabless Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,15 +11,15 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import json
+import re
+import sys
+from dataclasses import dataclass
+
 import odb
 import utl
 
-import re
-import json
-from dataclasses import dataclass
-from typing import Dict, List, Optional
-
-from reader import OdbReader, click_odb, click
+from reader import OdbReader, click, click_odb
 
 
 @click.group()
@@ -28,21 +27,21 @@ def cli():
     pass
 
 
-class Design(object):
+class Design:
     @dataclass
     class Instance:
         name: str
         module_name: str
-        power_connections: Dict[str, str]
-        ground_connections: Dict[str, str]
+        power_connections: dict[str, str]
+        ground_connections: dict[str, str]
 
     def __init__(self, reader: OdbReader, yosys_dict: dict) -> None:
         self.reader = reader
         self.design_name = reader.block.getName()
         self.yosys_dict = yosys_dict
 
-        self.pins_by_module_name: Dict[str, Dict[str, odb.dbMTerm]] = {}
-        self.verilog_net_names_by_bit_by_module: Dict[str, Dict[int, str]] = {}
+        self.pins_by_module_name: dict[str, dict[str, odb.dbMTerm]] = {}
+        self.verilog_net_names_by_bit_by_module: dict[str, dict[int, str]] = {}
         self.nets_by_net_name = {net.getName(): net for net in reader.block.getNets()}
 
     def get_verilog_net_name_by_bit(self, top_module: str, target_bit: int):
@@ -52,20 +51,27 @@ class Design(object):
             netname_by_bit = {}
 
             for netname, info in yosys_design_object["netnames"].items():
-                for bit in info["bits"]:
-                    netname_by_bit[bit] = netname
+                assert len(info["bits"]) > 0
+                # Single bit net, return name directly
+                if len(info["bits"]) == 1:
+                    netname_by_bit[info["bits"][0]] = netname
+                # Append bit index to signal name
+                else:
+                    offset = info.get("offset", 0)
+                    for index, bit in enumerate(info["bits"]):
+                        netname_by_bit[bit] = f"{netname}[{offset + index}]"
 
             self.verilog_net_names_by_bit_by_module[top_module] = netname_by_bit
         return self.verilog_net_names_by_bit_by_module[top_module][target_bit]
 
-    def get_pins(self, module_name: str) -> Dict[str, odb.dbMTerm]:
+    def get_pins(self, module_name: str) -> dict[str, odb.dbMTerm]:
         if module_name not in self.pins_by_module_name:
             master = self.reader.db.findMaster(module_name)
             if master is None:
                 print(
                     f"[ERROR] No LEF view for {module_name} was found in the database even though it is declared in the Verilog."
                 )
-                exit(-1)
+                sys.exit(-1)
             pins = {pin.getName(): pin for pin in master.getMTerms()}
             self.pins_by_module_name[module_name] = pins
         return self.pins_by_module_name[module_name]
@@ -76,7 +82,7 @@ class Design(object):
             print(
                 f"[ERROR] No pin {pin_name} found in the module {module_name}'s LEF view: the LEF and Verilog views of the module may be mismatched."
             )
-            exit(-1)
+            sys.exit(-1)
 
         return module_pins[pin_name].getSigType() == "POWER"
 
@@ -86,7 +92,7 @@ class Design(object):
             print(
                 f"[ERROR] No pin {pin_name} found in the module {module_name}'s LEF view: the LEF and Verilog views of the module may be mismatched."
             )
-            exit(-1)
+            sys.exit(-1)
 
         return module_pins[pin_name].getSigType() == "GROUND"
 
@@ -99,7 +105,7 @@ class Design(object):
             print(
                 f"[ERROR] Could not find master for cell type '{module_name}' in the database."
             )
-            exit(-1)
+            sys.exit(-1)
 
         lef_pg_pins = []
         for pin in master.getMTerms():
@@ -114,19 +120,20 @@ class Design(object):
                 # Bad Verilog view-- error would break backcompat
                 continue
             connection_bits = connections[pin_name]
-            if len(connection_bits) != 1:
+            if len(connection_bits) > 1:
                 print(
                     f"[ERROR] Unexpectedly found more than one bit connected to {sigtype} pin {module_name}/{pin_name}."
                 )
-                exit(-1)
-            connection_bit = connection_bits[0]
-            connected_to_v = self.get_verilog_net_name_by_bit(
-                top_module,
-                connection_bit,
-            )
-            (power_pins if sigtype == "POWER" else ground_pins)[
-                pin_name
-            ] = connected_to_v
+                sys.exit(-1)
+            if len(connection_bits) == 1:
+                connection_bit = connection_bits[0]
+                connected_to_v = self.get_verilog_net_name_by_bit(
+                    top_module,
+                    connection_bit,
+                )
+                (power_pins if sigtype == "POWER" else ground_pins)[pin_name] = (
+                    connected_to_v
+                )
 
         return power_pins, ground_pins
 
@@ -134,11 +141,11 @@ class Design(object):
         self,
         top_module: str,
         prefix: str = "",
-    ) -> List["Design.Instance"]:
+    ) -> list["Design.Instance"]:
         yosys_design_object = self.yosys_dict["modules"][top_module]
         instances = []
         cells = yosys_design_object["cells"]
-        for cell_name in cells.keys():
+        for cell_name in cells:
             module_name = cells[cell_name]["type"]
             if module_name.startswith("$"):
                 # yosys primitive
@@ -175,7 +182,7 @@ class Design(object):
         pin_name: str,
         power: bool = False,
         ground: bool = False,
-        region: Optional[odb.dbRegion] = None,
+        region: odb.dbRegion | None = None,
     ):
         # Function adapted from OpenROAD
         #
@@ -226,7 +233,7 @@ class Design(object):
             region = design.getBlock().findRegion(region)
             if region is None:
                 utl.error(utl.PDN, 1504, f"Region {region} not defined")
-                exit(-1)
+                sys.exit(-1)
 
         inst_def_name = self.reader.escape_verilog_name(inst_name)
         pin_def_name = self.reader.escape_verilog_name(pin_name)
@@ -254,12 +261,12 @@ class Design(object):
             print(
                 f"[ERROR] add_global_connections failed to make any connections for '{inst_name}/{pin_name}' to {net_name}."
             )
-            exit(-1)
+            sys.exit(-1)
         elif connected_items > 1:
             print(
                 f"[ERROR] add_global_connections somehow made {connected_items} connections for '{inst_name}/{pin_name}' to {net_name} -- please report this as a bug"
             )
-            exit(-1)
+            sys.exit(-1)
 
 
 @click.command()
@@ -275,13 +282,13 @@ class Design(object):
 )
 @click_odb
 def set_power_connections(input_json, reader: OdbReader):
-    design_str = open(input_json).read()
-    yosys_dict = json.loads(design_str)
+    with open(input_json, encoding="utf8") as f:
+        yosys_dict = json.load(f)
 
     design = Design(reader, yosys_dict)
     macro_instances = design.extract_instances(design.design_name)
     for instance in macro_instances:
-        for pin in instance.power_connections.keys():
+        for pin in instance.power_connections:
             net_name = instance.power_connections[pin]
             print(f"Connecting power net {net_name} to {instance.name}/{pin}…")
             design.add_global_connection(
@@ -290,7 +297,7 @@ def set_power_connections(input_json, reader: OdbReader):
                 pin_name=pin,
                 power=True,
             )
-        for pin in instance.ground_connections.keys():
+        for pin in instance.ground_connections:
             net_name = instance.ground_connections[pin]
             print(f"Connecting ground net {net_name} to {instance.name}/{pin}…")
             design.add_global_connection(
@@ -330,10 +337,11 @@ cli.add_command(set_power_connections)
 def write_verilog_header(
     output_vh: str,
     input_json: str,
-    power_define: Optional[str],
+    power_define: str | None,
     reader: OdbReader,
 ):
-    input_dict = json.load(open(input_json))
+    with open(input_json, encoding="utf8") as f:
+        input_dict = json.load(f)
     design_name = reader.block.getName()
     pg_bterms = {}
     for bterm in reader.block.getBTerms():

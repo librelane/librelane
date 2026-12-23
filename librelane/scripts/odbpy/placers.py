@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # Copyright 2020 Efabless Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,7 +14,7 @@
 import sys
 from decimal import Decimal
 
-from reader import click_odb, click
+from reader import click, click_odb
 
 
 @click.group
@@ -69,7 +68,7 @@ def manual_macro_placement(reader, config, fixed):
 
     # read config
     macros = {}
-    with open(config, "r") as config_file:
+    with open(config) as config_file:
         for line in config_file:
             # Discard comments and empty lines
             line = line.split("#")[0].strip()
@@ -111,11 +110,11 @@ def manual_macro_placement(reader, config, fixed):
                 inst.setPlacementStatus("PLACED")
             del macros[inst_name]
 
-    if len(macros):
+    if macros:
         print("Declared macros not instantiated in design:", file=sys.stderr)
         for macro in macros.values():
             print(f"* {macro[0]}", file=sys.stderr)
-        exit(1)
+        sys.exit(1)
 
     print(f"Successfully placed {macros_cnt} instances.")
 
@@ -147,13 +146,13 @@ def manual_global_placement(reader):
         if not found:
             not_found.append(instance)
 
-    if len(not_found):
+    if not_found:
         print(
             "[ERROR] One or more instances not found. Make sure you use their Verilog and not their LEF names."
         )
         for instance in not_found:
             print(f"* {instance}")
-        exit(1)
+        sys.exit(1)
 
 
 cli.add_command(manual_global_placement)

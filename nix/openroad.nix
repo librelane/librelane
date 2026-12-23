@@ -4,9 +4,9 @@
 {
   lib,
   llvmPackages,
-  fetchFromGitHub,
+  fetchGitHubSnapshot,
   openroad-abc,
-  libsForQt5,
+  qt5,
   opensta,
   boost186,
   eigen,
@@ -19,12 +19,18 @@
   spdlog,
   libffi,
   lemon-graph,
-  or-tools_9_14,
+  or-tools,
   glpk,
   zlib,
   clp,
   cbc,
   re2,
+  # Compile-time requirements
+  cmake,
+  ninja,
+  git,
+  gtest,
+  darwin,
   swig,
   pkg-config,
   gnumake,
@@ -32,19 +38,15 @@
   bison,
   buildEnv,
   makeBinaryWrapper,
-  cmake,
   ctestCheckHook,
-  ninja,
-  git,
-  gtest,
-  darwin,
-  # environments,
+  tclint,
+  # Environments
   openroad,
   buildPythonEnvForInterpreter,
   # top
-  rev ? "dcf36133a369abc8f3c5e5738cd4d82e4903c0e0",
-  rev-date ? "2026-02-17",
-  sha256 ? "sha256-E9UVTgCfr/k5DnbJ2H2w+wFAzr1eNfooVi1jj8Vz4w4=",
+  version ? "26.4.post5",
+  rev ? null,
+  sha256 ? "sha256-aYxUhp/PdwHk3GVtxoVNJRKGaTSP1aOZfXtf9xG0bBs=",
   # tests tend to time out and fail, esp on Darwin. imperatively it's easy to
   # re-run them but in Nix it starts the long compile all over again.
   enableTesting ? false,
@@ -64,41 +66,39 @@ stdenv.mkDerivation (finalAttrs: {
   __structuredAttrs = true; # better serialization; enables spaces in cmakeFlags
 
   pname = "openroad";
-  version = rev-date;
+  inherit version;
 
-  src = fetchFromGitHub {
-    owner = "The-OpenROAD-Project";
+  src = fetchGitHubSnapshot {
+    owner = "librelane";
     repo = "OpenROAD";
-    inherit rev;
-    inherit sha256;
+    rev = if rev == null then "v${version}" else rev;
+    hash = sha256;
   };
 
-  patches = [
-    ./patches/openroad/grt_pin_layers.patch
-  ];
-
-  cmakeFlags = (cmakeFlagsCommon false) ++ [
-    "-DENABLE_TESTS:BOOL=${if enableTesting then "ON" else "OFF"}"
-    "-DUSE_SYSTEM_ABC:BOOL=ON"
-    "-DUSE_SYSTEM_OPENSTA:BOOL=ON"
-    "-DOPENSTA_HOME=${opensta.dev}"
-    "-DABC_LIBRARY=${openroad-abc}/lib/libabc.a"
-  ];
+  cmakeFlags =
+    (
+      #                debug:
+      cmakeFlagsCommon false
+    )
+    ++ [
+      (lib.cmakeBool "ENABLE_TESTS" enableTesting)
+      (lib.cmakeBool "USE_SYSTEM_ABC" true)
+      (lib.cmakeBool "USE_SYSTEM_OPENSTA" true)
+      (lib.cmakeFeature "OPENSTA_INCLUDE_DIR" "${opensta.dev}/include")
+      (lib.cmakeFeature "OPENSTA_HOME" "${opensta.dev}")
+      (lib.cmakeFeature "ABC_LIBRARY" "${openroad-abc}/lib/libabc.a")
+      (lib.cmakeFeature "OPENROAD_VERSION" "lln-${finalAttrs.version}")
+    ];
 
   postPatch = ''
-    substituteInPlace ./cmake/GetGitRevisionDescription.cmake\
-      --replace-fail "GITDIR-NOTFOUND" "${rev}"
-    patchShebangs ./etc
+    patchShebangs .
 
-    sed -i 's@cmake -B@cmake ${join_flags finalAttrs.cmakeFlags} -B@' ./etc/Env.sh
-    echo "#!/bin/bash" > ./openroad.build_env_info
-    echo "cat << EOF" >> ./openroad.build_env_info
-    bash ./etc/Env.sh >> ./openroad.build_env_info
-    echo "EOF" >> ./openroad.build_env_info
-    chmod +x ./openroad.build_env_info
+    pushd third-party/slang-elab/third_party/slang
+    grep -rl "fmt/core.h" | xargs -n1 sed -i 's@fmt/core.h@fmt/format.h@'
+    popd
   '';
 
-  qt5Libs = with libsForQt5.qt5; [
+  qt5Libs = with qt5; [
     qtbase
     qtcharts
     qtsvg
@@ -128,8 +128,10 @@ stdenv.mkDerivation (finalAttrs: {
     gtest
     yaml-cpp
 
-    or-tools_9_14
-  ] ++ finalAttrs.qt5Libs;
+    re2
+    or-tools
+  ]
+  ++ finalAttrs.qt5Libs;
 
   nativeBuildInputs = [
     swig
@@ -139,12 +141,12 @@ stdenv.mkDerivation (finalAttrs: {
     flex
     bison
     ninja
-    libsForQt5.wrapQtAppsHook
+    qt5.wrapQtAppsHook
     llvmPackages.clang-tools
-    python3.pkgs.tclint
+    tclint
     ctestCheckHook
   ]
-  ++ lib.optionals stdenv.isDarwin [
+  ++ lib.optionals stdenv.hostPlatform.isDarwin [
     darwin.DarwinTools # sw_vers
   ];
 
@@ -156,22 +158,16 @@ stdenv.mkDerivation (finalAttrs: {
     alias ord-cmake-nix='cmake -DCMAKE_BUILD_TYPE=Release ${join_flags finalAttrs.cmakeFlags} -G Ninja'
     alias ord-cmake-debug='cmake -DCMAKE_BUILD_TYPE=Debug ${
       join_flags (
-        cmakeFlagsCommon
-          # debug:
-          true
+        #                debug:
+        cmakeFlagsCommon true
       )
     } -G Ninja'
     alias ord-cmake-release='cmake -DCMAKE_BUILD_TYPE=Release ${
       join_flags (
-        cmakeFlagsCommon
-          # debug:
-          false
+        #                debug:
+        cmakeFlagsCommon false
       )
     } -G Ninja'
-  '';
-
-  postInstall = ''
-    cp ../openroad.build_env_info $out/bin/openroad.build_env_info
   '';
 
   doCheck = enableTesting;

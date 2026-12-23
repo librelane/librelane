@@ -33,12 +33,15 @@ if { $::env(DESIGN_REPAIR_REMOVE_BUFFERS) } {
     remove_buffers
 }
 
+# Use SYNTH_BUFFER_CELL as buffer, since OpenROAD may select a hold/delay buffer
+# See: https://github.com/librelane/librelane/pull/961
+
 if { $::env(DESIGN_REPAIR_BUFFER_INPUT_PORTS) } {
-    buffer_ports -inputs
+    buffer_ports -inputs -buffer_cell [lindex [split $::env(SYNTH_BUFFER_CELL) "/"] 0]
 }
 
 if { $::env(DESIGN_REPAIR_BUFFER_OUTPUT_PORTS) } {
-    buffer_ports -outputs
+    buffer_ports -outputs -buffer_cell [lindex [split $::env(SYNTH_BUFFER_CELL) "/"] 0]
 }
 
 set arg_list [list]
@@ -46,11 +49,11 @@ lappend arg_list -verbose
 lappend arg_list -max_wire_length $::env(DESIGN_REPAIR_MAX_WIRE_LENGTH)
 lappend arg_list -slew_margin $::env(DESIGN_REPAIR_MAX_SLEW_PCT)
 lappend arg_list -cap_margin $::env(DESIGN_REPAIR_MAX_CAP_PCT)
-if { [info exists ::env(DESIGN_REPAIR_MAX_UTILIZATION)] } {
+if { $::env(DESIGN_REPAIR_MAX_UTILIZATION) > 0 } {
     lappend arg_list -max_utilization $::env(DESIGN_REPAIR_MAX_UTILIZATION)
 }
-if { [info exists ::env(DESIGN_REPAIR_BUFFER_GAIN)] } {
-    lappend arg_list -buffer_gain $::env(DESIGN_REPAIR_BUFFER_GAIN)
+if { $::env(DESIGN_REPAIR_PRE_PLACEMENT) } {
+    lappend arg_list -pre_placement
 }
 # Repair Design
 log_cmd repair_design {*}$arg_list

@@ -31,23 +31,22 @@
 #  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 #  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-import os
 import json
+import os
 import shutil
-from typing import List, Optional, Tuple
 
 import click
 
-from ys_common import ys, yosys_version_at_least
 from construct_abc_script import ABCScriptCreator
+from ys_common import yosys_version_at_least, ys
 
 
-def stat_json(d: ys.Design, lib_arguments: Tuple[str, ...], report_dir: str):
+def stat_json(d: ys.Design, lib_arguments: tuple[str, ...], report_path: str):
     """
     hack: work around https://github.com/YosysHQ/yosys/issues/6442
     """
-    raw = os.path.join(report_dir, "stat.json.raw")
-    parseable = os.path.join(report_dir, "stat.json")
+    raw = report_path + ".raw"
+    parseable = report_path
     d.tee("stat", "-json", *lib_arguments, o=raw)
     with (
         open(raw, encoding="utf8") as f_in,
@@ -172,12 +171,14 @@ def librelane_synth(
     booth=False,
     abc_dff=False,
     undriven=True,
-    keep_hierarchy_min_cost: Optional[int],
-    keep_hierarchy_instances: List[str],
-    keep_hierarchy_modules: List[str],
+    arith_tree=True,
+    keep_hierarchy_min_cost: int | None,
+    keep_hierarchy_instances: list[str],
+    keep_hierarchy_modules: list[str],
 ):
 
     d.run_pass("hierarchy", "-check", "-top", top, "-nokeep_prints", "-nokeep_asserts")
+    d.run_pass("chformal", "-remove")
     librelane_proc(d, report_dir)
 
     if keep_hierarchy_min_cost:
@@ -212,6 +213,8 @@ def librelane_synth(
     if booth:
         d.run_pass("booth")
     d.run_pass("alumacc")  # Optimize arithmetic logic unitsb
+    if arith_tree:
+        d.run_pass("arith_tree")  # Optimise chains of arithmetic cells
     d.run_pass("share")  # Share logic across the design
     librelane_opt(d)
 
@@ -271,19 +274,42 @@ def synthesize(
     extra_in,
     inputs,
 ):
-    config = json.load(open(config_in))
-    extra = json.load(open(extra_in))
+    with open(config_in, encoding="utf8") as f:
+        config = json.load(f)
+    with open(extra_in, encoding="utf8") as f:
+        extra = json.load(f)
+
+    lib_dont_use_args = []
+    for excluded_cell in extra["excluded_cell_patterns"]:
+        lib_dont_use_args.extend(("-dont_use", excluded_cell))
 
     includes = config.get("VERILOG_INCLUDE_DIRS") or []
-    defines = (config.get("VERILOG_DEFINES") or []) + [
-        f"PDK_{config['PDK'].replace('-','_')}",
+    defines = [
+        *(config.get("VERILOG_DEFINES") or ()),
+        f"PDK_{config['PDK'].replace('-', '_')}",
         f"SCL_{config['STD_CELL_LIBRARY']}",
         "__librelane__",
         "__pnr__",
+        *([f"PAD_{config['PAD_CELL_LIBRARY']}"] * ("PAD_CELL_LIBRARY" in config)),
     ]
 
     blackbox_models = extra["blackbox_models"]
-    libs = extra["libs_synth"]
+
+    all_libs: list[str] = extra["all_libs"]
+    all_lib_arguments = []
+    for lib in all_libs:
+        all_lib_arguments.extend(["-liberty", lib])
+
+    stdcell_libs: list[str] = extra["libs_synth"]
+    stdcell_lib_arguments = []
+    for lib in stdcell_libs:
+        stdcell_lib_arguments.extend(["-liberty", lib])
+
+    stat_lib_arguments = (
+        stdcell_lib_arguments
+        if config["SYNTH_STAT_STDCELLS_ONLY"]
+        else all_lib_arguments
+    )
 
     d = ys.Design()
 
@@ -292,8 +318,6 @@ def synthesize(
     os.makedirs(report_dir, exist_ok=True)
 
     d.add_blackbox_models(blackbox_models, includes=includes, defines=defines)
-
-    clock_period = config["CLOCK_PERIOD"] * 1000  # ns -> ps
 
     # ABC only supports these two:
     # https://github.com/YosysHQ/abc/blob/28d955ca97a1c4be3aed4062aec0241a734fac5d/src/map/scl/sclUtil.c#L257
@@ -334,6 +358,9 @@ def synthesize(
         )
         exit(1)
 
+    if config["SYNTH_ABC_NEW"]:
+        d.run_pass("scratchpad", "-set", "abc9.locations", "1")
+
     d.run_pass(
         "hierarchy",
         "-check",
@@ -352,10 +379,6 @@ def synthesize(
         d.run_pass("attrmap", "-remove", "single_bit_vector")
     d.run_pass("select", "-clear")
 
-    lib_arguments = []
-    for lib in libs:
-        lib_arguments.extend(["-liberty", lib])
-
     if config["SYNTH_ELABORATE_ONLY"]:
         librelane_proc(d, report_dir)
         if config["SYNTH_HIERARCHY_MODE"] in ["deferred_flatten", "flatten"]:
@@ -364,8 +387,8 @@ def synthesize(
         d.run_pass("splitnets")
         d.run_pass("opt_clean", "-purge")
         d.tee("check", o=os.path.join(report_dir, "chk.rpt"))
-        stat_json(d, lib_arguments, report_dir)
-        d.tee("stat", *lib_arguments, o=os.path.join(report_dir, "stat.rpt"))
+        stat_json(d, stat_lib_arguments, os.path.join(report_dir, "stat.json"))
+        d.tee("stat", *stat_lib_arguments, o=os.path.join(report_dir, "stat.rpt"))
 
         noattr_flag = []
         if config["SYNTH_WRITE_NOATTR"]:
@@ -386,10 +409,11 @@ def synthesize(
         d.run_pass("tribuf")
 
     adder_type = config["SYNTH_ADDER_TYPE"]
-    if adder_type not in ["YOSYS", "FA"]:
-        if mapping := config[f"SYNTH_{adder_type}_MAP"]:
-            ys.log(f"[INFO] Applying {adder_type} mapping from '{mapping}'…")
-            d.run_pass("techmap", "-map", mapping)
+    if adder_type not in ("YOSYS", "FA") and (
+        mapping := config[f"SYNTH_{adder_type}_MAP"]
+    ):
+        ys.log(f"[INFO] Applying {adder_type} mapping from '{mapping}'…")
+        d.run_pass("techmap", "-map", mapping)
 
     librelane_synth(
         d,
@@ -402,6 +426,7 @@ def synthesize(
         keep_hierarchy_min_cost=config["SYNTH_KEEP_HIERARCHY_MIN_COST"],
         keep_hierarchy_instances=config["SYNTH_KEEP_HIERARCHY_INSTANCES"],
         keep_hierarchy_modules=config["SYNTH_KEEP_HIERARCHY_MODULES"],
+        arith_tree=config["SYNTH_ARITH_TREE"],
     )
 
     d.run_pass("delete", "t:$print")
@@ -419,19 +444,16 @@ def synthesize(
     d.run_pass("opt")
     d.run_pass("opt_clean", "-purge")
 
-    d.tee(
-        "stat", "-json", *lib_arguments, o=os.path.join(report_dir, "pre_techmap.json")
-    )
-    d.tee("stat", *lib_arguments, o=os.path.join(report_dir, "pre_techmap.rpt"))
+    stat_json(d, stat_lib_arguments, os.path.join(report_dir, "pre_techmap.json"))
+    d.tee("stat", *stat_lib_arguments, o=os.path.join(report_dir, "pre_techmap.rpt"))
 
     if tristate_mapping := config["SYNTH_TRISTATE_MAP"]:
         ys.log(f"[INFO] Applying tri-state buffer mapping from '{tristate_mapping}'…")
         d.run_pass("techmap", "-map", tristate_mapping)
         d.run_pass("simplemap")
-    if fa_mapping := config["SYNTH_FA_MAP"]:
-        if adder_type == "FA":
-            ys.log(f"[INFO] Applying full-adder mapping from '{fa_mapping}'…")
-            d.run_pass("techmap", "-map", fa_mapping)
+    if (fa_mapping := config["SYNTH_FA_MAP"]) and adder_type == "FA":
+        ys.log(f"[INFO] Applying full-adder mapping from '{fa_mapping}'…")
+        d.run_pass("techmap", "-map", fa_mapping)
     if latch_mapping := config["SYNTH_LATCH_MAP"]:
         ys.log(f"[INFO] Applying latch mapping from '{latch_mapping}'…")
         d.run_pass("techmap", "-map", latch_mapping)
@@ -444,6 +466,7 @@ def synthesize(
         cg_min_width = config["SYNTH_CLOCKGATE_MIN_WIDTH"]
         posedge = ()
         negedge = ()
+        tie_lo = ()
         if posedge_raw := config["SYNTH_CLOCKGATE_POSEDGE_ICG"]:
             cell, ce, clk, gclk = posedge_raw.rsplit("/", maxsplit=4)
             posedge = ("-pos", cell, f"{ce}:{clk}:{gclk}")
@@ -454,42 +477,58 @@ def synthesize(
             ys.log(
                 "[WARNING] A minimum width for clock gating is set; but no ICGs are configured."
             )
+        if tie_lo_raw := config["SYNTH_CLOCKGATE_TIE_LO"]:
+            tie_lo = ("-tie_lo", tie_lo_raw)
         d.run_pass(
             "clockgate",
             "-min_net_size",
             str(cg_min_width),
             *posedge,
             *negedge,
+            *tie_lo,
         )
 
-    dfflibmap_args = []
-    for lib in libs:
-        dfflibmap_args.extend(["-liberty", lib])
-    d.run_pass("dfflibmap", *dfflibmap_args)
+    d.run_pass("dfflibmap", *stdcell_lib_arguments, *lib_dont_use_args)
 
-    d.tee("stat", "-json", *lib_arguments, o=os.path.join(report_dir, "post_dff.json"))
-    d.tee("stat", *lib_arguments, o=os.path.join(report_dir, "post_dff.rpt"))
+    stat_json(d, stat_lib_arguments, os.path.join(report_dir, "post_dff.json"))
+    d.tee("stat", *stat_lib_arguments, o=os.path.join(report_dir, "post_dff.rpt"))
 
     script_creator = ABCScriptCreator(config)
 
     def run_strategy(d):
-        abc_script = script_creator.generate_abc_script(
-            step_dir,
-            config["SYNTH_STRATEGY"],
-        )
-        ys.log(f"[INFO] Using generated ABC script '{abc_script}'…")
-        d.run_pass(
-            "abc",
-            "-script",
-            abc_script,
-            "-D",
-            f"{clock_period}",
+        abc_script = config["SYNTH_ABC_STRATEGY_SCRIPT"]
+        if abc_script:
+            ys.log(f"[INFO] Using custom ABC strategy script '{abc_script}'…\n")
+        elif config["SYNTH_STRATEGY"] != "DEFAULT":
+            if config["SYNTH_ABC_NEW"]:
+                ys.log(
+                    "[WARN] Using Yosys-provided synthesis strategy for experimental abc_new pass: use SYNTH_ABC_STRATEGY_SCRIPT to provide your own synthesis scripts."
+                )
+            else:
+                abc_script = script_creator.generate_abc_script(
+                    step_dir,
+                    config["SYNTH_STRATEGY"],
+                )
+                ys.log(f"[INFO] Using generated ABC strategy script '{abc_script}'…\n")
+        ys.log_flush()
+
+        extra_args = ["-script", abc_script] * bool(abc_script)
+        if not config["SYNTH_ABC_NEW"]:
+            extra_args += ["-showtmp"]
+            if config["SYNTH_ABC_DFF"]:
+                extra_args += ["-dff"]
+
+        abc_pass = [
+            "abc_new" if config["SYNTH_ABC_NEW"] else "abc",
             "-constr",
             sdc_path,
-            "-showtmp",
-            *lib_arguments,
-            *(["-dff"] if config["SYNTH_ABC_DFF"] else []),
-        )
+            *all_lib_arguments,
+            *extra_args,
+            *lib_dont_use_args,
+        ]
+        d.run_pass(*abc_pass)
+
+        d.run_pass("opt_clean")  # remove $buf with 1'z
 
         if value := config.get("SYNTH_TIE_UNDEFINED"):
             flag = "-zero" if value == "low" else "-one"
@@ -511,8 +550,8 @@ def synthesize(
             d.run_pass("insbuf", "-buf", *config["SYNTH_BUFFER_CELL"].split("/"))
 
         d.tee("check", o=os.path.join(report_dir, "chk.rpt"))
-        stat_json(d, lib_arguments, report_dir)
-        d.tee("stat", *lib_arguments, o=os.path.join(report_dir, "stat.rpt"))
+        stat_json(d, stat_lib_arguments, os.path.join(report_dir, "stat.json"))
+        d.tee("stat", *stat_lib_arguments, o=os.path.join(report_dir, "stat.rpt"))
 
         if config["SYNTH_AUTONAME"]:
             # Generate public names for the various nets, resulting in very long

@@ -1,6 +1,6 @@
 [project]
 name = "librelane"
-version = "3.0.20"
+version = "3.1.0"
 description = "An infrastructure for implementing chip design flows"
 maintainers = [
     {name = "Mohamed Gaber", email = "donn@fossi-foundation.org"},
@@ -10,20 +10,29 @@ readme = "Readme.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = [
-  "click>=8,<8.3",
+  "click>=8,<8.6",
   "cloup>=3.0.5,<4",
   "pyyaml>=5,<7",
   "rich>=12,<16",
-  "ciel>=2.3.1,<3",
-  "lxml>=4.9.0",
+  "ciel>=3.3.0,<4",
+  "lxml>=6.0.0",
   "deprecated>=1.2.10,<2",
-  "lln-libparse==0.56.*",
+  "lln-libparse==0.70.*",
   "psutil>=5.9.0",
-  "httpx>=0.22.0,<0.29",
-  "klayout>=0.29.0,<0.32.0",
+  "httpx2>=2,<3",
   "rapidfuzz>=3.9.0,<4",
-  "yamlcore>=0.0.2,<0.1.0",
-  "semver>=3.0.2,<4"
+  "yamlcore>=0.1.1,<0.2.0",
+  "semver>=3.0.2,<4",
+  "minitcl==9.1.*"
+]
+
+[project.optional-dependencies]
+tools = [
+  "pyosys==0.72.*",
+  "klayout>=0.30.12,<0.32.0",
+  "lln-openroad==26.4.*",
+  "lln-magic-vlsi==8.3.706",
+  "lln-netgen==1.5.336"
 ]
 
 [project.urls]
@@ -33,12 +42,9 @@ documentation = "https://librelane.readthedocs.io"
 "Bug Tracker" = "https://github.com/librelane/librelane/issues"
 
 [dependency-groups]
-
 lint = [
-    "black",
-    "flake8",
-    "flake8-pytest-style; python_version < '4'",
-    "mypy>=1.18.2",
+    "ruff",
+    "mypy>=2.5.0,<2.6.0",
     "lxml-stubs",
     "types-urllib3",
     "types-typed-ast",
@@ -70,10 +76,41 @@ librelane = "librelane.__main__:cli"
 "librelane.env_info" = "librelane:env_info_cli"
 
 [tool.ruff]
-# syntax-only check, make sure files are parseable under py310
-# $ ruff check .
 target-version = "py310"
-lint.ignore = ["E", "F"] 
+exclude = ["test/steps/all/*", "test/designs/*"]
+
+[tool.ruff.lint]
+extend-select = ["I", "PL", "UP", "F"]
+ignore = [
+    # Annoying refactor suggestions
+    "PLR",
+    # mutable class variables - this one is kinda valid but there's no way
+    # to fix it without destroying ergonomics
+    "RUF012",
+    # bare except
+    "BLE001",
+    # try-except-pass
+    "S110",
+    # for loop variable overwritten by target - common pattern
+    "PLW2901",
+    # no assigning lambdas
+    "E731"
+]
+
+[tool.ruff.lint.isort]
+case-sensitive = true
+known-first-party = ["reader", "ys_common", "construct_abc_script", "librelane"]
+force-to-top = [
+    "types", # recursive import in librelane.common otherwise
+    "klayout.rdbcore", # https://github.com/KLayout/klayout/issues/2551#issuecomment-6924627274
+]  
+
+[tool.ruff.lint.per-file-ignores]
+"notebook.ipynb" = ["E402"]
+"librelane/env_info.py" = ["UP"]
+"librelane/scripts/klayout/*.py" = ["PLC0415"]
+"test/*.py" = ["PLC0415", "UP"]
+"librelane/common/toolbox.py" = ["PLC0415"]
 
 [tool.pytest.ini_options]
 pythonpath = "."
@@ -82,6 +119,11 @@ markers = [
     "all: all tests",
     "step_impl_test: tests for specific step implementations (requires recursive git clone + more time)",
 ]
+norecursedirs = ["test/designs"]
+
+[tool.mypy]
+python_version = "3.10"
+exclude = "venv|build|odbpy|scripts/klayout|scripts/pyosys|docs|designs|setup.py|test|sandbox"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3"]

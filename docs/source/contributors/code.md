@@ -121,31 +121,20 @@ chosen tools (and one optional tool):
 
 ```{list-table}
 :header-rows: 1
-:widths: 10 10 15 75
+:widths: 10 10 25 65
 
 * - Tool
   - Kind
   - Command
   - Description
-* - [black](https://github.com/psf/black)
-  - [Formatter](https://en.wikipedia.org/wiki/Prettyprint#Programming_code_formatting)
-  - `black .`
-  - Ensures indentation and whitespace follow a strict standard without having you lift a finger.
-* - [flake8](https://github.com/pycqa/flake8)
-  - [Linter](https://en.wikipedia.org/wiki/Lint_(software)>)
-  - `flake8 .`
-  - Finds a number of common programming pitfalls.
+* - [ruff](https://github.com/astral-sh/ruff)
+  - [Formatter](https://en.wikipedia.org/wiki/Prettyprint#Programming_code_formatting) and [Linter](https://en.wikipedia.org/wiki/Lint_(software)>)
+  - `ruff format . && ruff check --fix .`
+  - Ensures indentation and whitespace follow a strict standard without having you lift a finger, and finds a number of common programming pitfalls. Also ensures code targets appropriate Python versions — Python syntax specific to later versions will be flagged.
 * - [mypy](https://github.com/python/mypy)
   - [Type-Checker](https://en.wikipedia.org/wiki/Type_system#Type_checking)
   - `mypy .`
   - Ensures that you're using compatible types, i.e., you are not passing a `string` to a function that accepts an `int`, or passing `None` to a non-optional variable, and such.
-* - [ruff](https://github.com/astral-sh/ruff) (optional)
-  - [Linter](https://en.wikipedia.org/wiki/Lint_(software)>)
-  - `ruff check .`
-  - Our `pyproject.toml` uses ruff as a simple parsing checker, i.e., makes sure
-    your code can still parse under Python 3.10 as it is entirely too easy to
-    write code that by accident only works on later versions of Python. We
-    presently do not use other features of ruff.
 ```
 
 Do all arithmetic either in integers or using the Python
@@ -178,10 +167,7 @@ There are some special guidelines for scripts in `scripts/yosys`,
 
 ## Submissions
 
-Make your changes and then submit them as a pull requests to the:
-
-* `main` branch: For bugfixes.
-* `dev` branch: For new features.
+Make your changes and then submit them as a pull requests to the `main` branch.
 
 Consult [GitHub Help](https://help.github.com/articles/about-pull-requests/) for
 more information on using pull requests.
@@ -190,6 +176,9 @@ You need to understand what code you are changing, what the change does, and
 justify that change in the commit messages and PR.
 
 All code contributions must follow the {doc}`/contributors/llm-policy`.
+
+If your contribution is a bugfix and you would like that backported to the
+stable branch, please mention that in the pull request or file an issue.
 
 ### The Approval Process
 

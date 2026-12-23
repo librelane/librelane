@@ -11,7 +11,7 @@ Earlier versions of macOS may work, but they are not officially supported.
 
 * **Recommended**
     * macOS 15 (Sequoia)
-    * Apple Silicon CPU
+    * Apple M1 or later
     * 16 GiB of RAM
 
 ## Installing Dependencies

@@ -25,6 +25,311 @@ Style Notes
 
 -->
 
+# 3.1.0
+
+## Steps
+
+* `KLayout.*`
+
+  * Python-based KLayout scripts will first try to use the current Python
+    environment (i.e. check if `klayout.dbcore` is importable), and, newly,
+    fall back to any available KLayout binary if the KLayout wheel is not
+    available.
+
+* `KLayout.DRC`
+
+  * `KLAYOUT_DRC_OPTIONS`: changed order of type evaluation so that `threads: 1` is evaluated as integer.
+
+  * `run_gf180mcu`: renamed `thr` to `threads` to match DRC deck.
+
+  * `run_ihp_sg13g2`: renamed `thr` to `threads` to match DRC deck.
+
+  * `run_sky130`: added `thr` to match DRC deck.
+
+* `KLayout.Render`
+
+  * Now accepts either a DEF or GDS as optional inputs, acting as a no-op if
+    both are missing.
+
+* `KLayout.StreamOut`
+
+  * Added new variable `STREAMOUT_ISOLATE_SUBSTRATE`, which if set to true, adds
+    a new polygon with the same dimensions as the top cell to the layer defined
+    as `KLAYOUT_ISOSUB_LAYER`, which isolates the design's substrate from its
+    surroundings during SPICE extraction as it can cause false LVS issues for
+    designs with multiple voltage domains.
+  * Added new PDK variable, `KLAYOUT_ISOSUB_LAYER`, to support the above.
+
+* `Magic.StreamOut`
+
+  * Added new variable `STREAMOUT_ISOLATE_SUBSTRATE`, which if set to
+    true, runs `paint isosub`, which isolates the design's substrate from
+    its surroundings during SPICE extraction as it can cause false LVS issues
+    for designs with multiple voltage domains.
+
+* `Magic.DRC`
+
+  * Enabled maskhints so that DRC rules against generated layers are run
+    against the closest possible version to what's actually in the GDS.
+
+* `Odb.*`
+
+  * Odb scripts will now first try to use the current Python environment
+    (i.e. check if `odb` is importable), before falling back to
+    `openroad -python`. It is important to note the current development version
+    of OpenROAD lacks `-python` support, and a wheel must be made available
+    to LibreLane for those versions.
+
+* `Odb.CustomIOPlacement`
+
+  * Changed `IO_PIN_V_THICKNESS_MULT` and `IO_PIN_H_THICKNESS_MULT` to PDK
+    variables, so PDKs whose pin layers allow only fixed-width shapes (e.g.
+    ASAP7) can set them to 1. The default is still 2.
+  
+* Created `Odb.ECOCellReplacement`
+
+  * Allows swapping instance type to another type with an identical pinout
+    based on variable `ECO_CELL_REPLACEMENTS` at any point after
+    (and only after) global routing, including after detailed routing (in which
+    case DetailedRouting has to be re-run, where it will re-route just the
+    affected nets.)
+
+* `Odb.InsertECODiodes`
+
+  * Allow diodes on macro outputs.
+
+  * Place diodes close to pins.
+
+* `Odb.Remove*Obstructions`
+
+  * Scripts no longer attempt to delete system-created obstructions
+    (i.e. those that return true in `isSystemReserved`).
+
+* `Odb.SetPowerConnections`
+
+  * Scripts now properly handle buses in power/ground ports. For example,
+    before, `VCCD_PAD[0]` and `VCCD_PAD[1]` would be shorted to `VCCD_PAD`.
+
+* `OpenROAD.*`
+
+  * Added `OPENROAD_THREADS` to control OpenROAD thread count on all tasks; by default equal to the number of
+    CPU cores on your machine
+
+  * Deprecated `DRT_THREADS`, use the above (`OPENROAD_THREADS`) instead
+
+* `OpenROAD.DetailedRouting`
+
+  * Added `DRT_DISABLE_AUTO_TAPER` to disable detailed-routing auto-taper on
+    nets matching a list of regular expressions, so wide non-default-rule
+    (e.g. analog/pad) nets keep their full width all the way to the pin.
+    Requires an OpenROAD build providing the `set_routing_auto_taper`
+    command.
+
+  * Allow to connect only some of the power/ground ports of an instance.
+
+  * KLayout marker database for TritonRoute DRC violations now uses the
+    extension `.lyrdb`, `.xml` remains as a symlink.
+
+* `OpenROAD.PadRing`
+
+  * Added `PAD_ROTATION_[HORIZONTAL|VERTICAL|CORNER]` for pad cells that require it (e.g. sky130).
+
+  * Added `PAD_SPACING_MULTIPLE` to make the pad spacing configurable.
+
+  * Added `PAD_TRIM_ROWS` to allow for pad rings with fewer than four rows.
+
+* `OpenROAD.GeneratePDN`
+
+  * Added `PDN_CORE_RING_CONNECT_TO_PAD_LAYERS` to restrict the layers for connecting to pads.
+
+* `OpenROAD.IOPlacement`
+
+  * Changed `IO_PIN_V_THICKNESS_MULT` and `IO_PIN_H_THICKNESS_MULT` to PDK
+    variables, so PDKs whose pin layers allow only fixed-width shapes (e.g.
+    ASAP7) can set them to 1. The default is still 2.
+
+* `OpenROAD.RepairDesign*`
+
+  * Use `SYNTH_BUFFER_CELL` for port buffering.
+
+* `OpenROAD.RepairAntennasPostGRT`
+
+  * Added the step. Previously `OpenROAD.RepairAntennas`.
+
+* `OpenROAD.RepairAntennasPostDRT`
+
+  * Added the step.
+
+  * Deprecated `DRT_ANTENNA_REPAIR_JUMPER_ONLY` and `DRT_ANTENNA_REPAIR_DIODE_ONLY`.
+
+* `OpenROAD.STA*`
+
+  * Added new metric, `timing__clock__fmax`, calculated per-clock (and
+    per-corner for the Pre/Post PNR steps) using OpenSTA's
+    `sta::find_clk_min_period` procedure.
+  * Added new table to multi-corner STA steps, `frequencies.rpt`, that shows the
+    clock at each corner (as well as minimum and maximum) for every clock.
+  * Added workaround for an issue where `read_spef -corner` for a macro
+    deannotates top-level nets.
+
+* `OpenROAD.WriteLEF`
+
+  * Added the step. Allows to write a LEF using OpenROAD.
+
+* `Verilator.Lint`
+
+  * Added `LINTER_VLTS` to specify a list of paths to Verilator Control Files.
+
+  * Deprecated `LINTER_VLT`. Replaced by `LINTER_VLTS`.
+
+  * Added `TIMESCALEMOD` to the default value of
+    `LINTER_DISABLE_WARNINGS_BLACKBOX`, as the generated blackbox models for
+    cells have no timescale and would trigger it whenever the design does.
+
+* `Yosys.*`
+
+  *  scripts will now first try to use the current Python environment
+    (i.e. check if `pyosys.libyosys` is importable) before falling back to
+    `yosys -y`.
+
+* `Yosys.*Synthesis`
+  * Added new experimental variable, `SYNTH_ABC_NEW`, which uses the `abc_new`
+    pass from Yosys set to become the default in the medium-term.
+
+    * For now, `SYNTH_ABC_NEW` will always use the `DEFAULT` synthesis strategy
+      or a user-provided `SYNTH_ABC_STRATEGY_SCRIPT`.
+
+    * `SYNTH_ABC_NEW` will also enable propagated source locations.
+
+    * Added `opt_clean` before `setundef` to prevent tie-low cells on nets with
+      inouts when using the `abc_new` pass.
+
+  * Added `SYNTH_ABC_USE_MFS`, which gates the use of the `mfs` command in
+    certain synthesis strategies (command is a bit buggy in Yosys 0.72's version
+    of ABC.)
+
+  * Added `SYNTH_ARITH_TREE` to run the `arith_tree` techmapping optimisation;
+    enabled by default
+
+  * Added new value for `SYNTH_STRAGEGY`, `DEFAULT` which uses the
+    Yosys-provided ABC script instead of one generated by LibreLane.
+
+  * Added `SYNTH_CLOCKGATE_TIE_LO` to specify a pin of the clock gate cell to
+    tie to zero.
+
+  * Added `SYNTH_STAT_STDCELLS_ONLY`, default `true`, that if set to `false`
+    allows Yosys `stat` calls to factor in Macro .lib files and `EXTRA_LIBS`.
+
+  * Changed default `SYNTH_STRATEGY` to `DELAY 4`, which from testing provides
+    the best area/delay balance.
+
+    * Designs that performed better on the old strategy may explicitly specify
+      `AREA 1` to retain the old ABC synthesis strategy.
+  
+  * `.lib` files are no longer trimmed: `-dont_use` patterns are passed to
+    `dfflibmap`, `abc`, and `abc_new` calls.
+
+  * `SYNTH_MUL_BOOTH` is now `true` by default.
+
+## Flows
+
+* New flow, `Basic`, that only requires a PIP installation of LibreLane with
+  the `tools` optional group, i.e., `python3 -m pip install 'librelane[tools]'`.
+  
+  * Not supported: Verilator-based steps and KLayout steps requiring Ruby
+    interpreter support, such as `KLayout.DRC`.
+
+## Tool Updates
+
+* Added minitcl at `9.1.0`
+* Updated nix-eda to `8.2.0`
+  * Added kepler-formal at `1cf86ef` (2026-11-03)
+  * Updated NixOS to 26.11
+  * Updated Magic to `8.3.706`
+  * Updated Netgen to `1.5.336`
+  * Updated Yosys to `0.72`
+    * Updated yosys-eqy `0.72`
+    * Updated yosys-sby `0.72`
+    * Removed yosys-slang (now vendored by Yosys)
+    * Removed yosys-lighter (no longer required by LibreLane)
+  * Updated Verilator to `5.054`
+  * Updated IcarusVerilog to `13.0` (matching nixpkgs)
+  * Updated KLayout to `0.30.14`
+  * Updated GHDL to `6.0.0`
+    * Drops support for Intel Macs
+* Updated libparse to `0.70.0`
+* Updated Ciel to `3.3.0`
+  * Ciel's derivation is now inside LibreLane's Nix files proper, and the flake
+    input has been removed.
+* Updated OpenROAD to version `26.4.post5` [of the LibreLane fork](https://github.com/librelane/OpenROAD)
+  * Updated OpenSTA to `e913e15` (2026-09-26)
+* Python dependencies
+  * `tkinter` is no longer required.
+  * `klayout` is no longer a required: see `KLayout.*` changes above for more
+    info.
+  * Replaced `httpx` with `httpx2`.
+  * New `tools` group added to PIP dependencies: an optional group that includes
+    `pyosys`, `klayout`, `lln-openroad`, `lln-magic-vlsi`, and `lln-netgen`. Can
+    be installed using `librelane[tools]`.
+
+## Misc. Enhancements/Bugfixes
+
+* `base.sdc`
+
+  * Only supply `port_args` to `create_clock` if `CLOCK_PORT` is set. This
+    prevents the `[STA-0366] port '__VIRTUAL_CLK__' not found.` warning for
+    combinatorial designs.
+
+* `librelane.common`
+
+  * Added new `serialize` submodule
+
+    * Contains `json_{load,dump}{,p,s}`, which load and dump JSON files from/to
+      streams, **p**aths and **s**trings respectively, using Decimals for
+      real numbers when loading and having the ability to dump LibreLane
+      classes.
+
+    * YAML support exists (`_yaml_{load,dump}{,p,s}`) but is marked internal as
+      it is not yet final. We're considering switching YAML libraries.
+
+  * `TclUtils`
+
+    * Moved `value_to_tcl`.
+    
+    * **Internal**: Internal evaluation functions now use new `minitcl` library
+      instead of `tkinter`.
+
+* `librelane.config`
+
+  * Inline variable references are now possible using `{VAR_NAME}` at `meta.version >= 3`
+
+    * Strings with curly braces in them will be parsed as variable substitutions.
+
+    * Curly braces can be escaped using double curly braces, i.e. `{{LIKE_THIS}}` will produce `{LIKE_THIS}`
+
+  * Added `InstanceArray`
+
+  * Added the `array` attribute to a macro instance, to declare it should be expanded to
+    an array of instances; and updated the preprocessor to support this behaviour
+
+  * Universal PDK variables
+
+    * Split `LIB` into `CELL_LIBS` and `PAD_LIBS`.
+
+* `librelane.steps`
+
+  * `KLayoutStep`: `run_pya_script` has been deprecated. Use newly added
+    `run_python_batch_script` instead.
+
+  * `TclStep`: `value_to_tcl` has been moved to `librelane.common.TclUtils`, with the
+    original function becoming a deprecated proxy thereof.
+
+* CI
+  * Added full-chip designs for sky130 and gf180mcu.
+  * Added test cases for `gf180mcu_fd_sc_mcu9t5v0`, `gf180mcu_as_sc_mcu7t3v3`,
+    `gf180mcu_ocd_sc_rt12t3v3`, and `ihp-sg13cmos5l`.
+
+* Fixed handling of `PAD_CELL_LIBRARY`, now available in config, synthesis and lint.
 # 3.0.20
 
 ## Steps
@@ -79,6 +384,8 @@ Style Notes
 * GitHub Releases now includes a list of versions of tools LibreLane depends on.
 
 # 3.0.16
+
+## Steps
 
 * `Yosys.Synthesis`
 
@@ -643,6 +950,9 @@ Style Notes
 
     * Removed `LIGHTER_DFF_MAP`: tangentially related to above
 
+  * Added `SYNTH_ABC_STRATEGY_SCRIPT`: custom ABC strategy script that runs
+    instead of the default script of the selected `SYNTH_STRATEGY`.
+
 * `Yosys.Synthesis`
 
   * Graphviz DOT file generation, which frequently fails and brings down the
@@ -746,7 +1056,7 @@ Style Notes
 
 ## Misc. Enhancements/Bugfixes
 
-- Added `--pad` and `PAD_CELL_LIBRARY` variable to load the pad configuration
+* Added `--pad` and `PAD_CELL_LIBRARY` variable to load the pad configuration
 
 * `CLI`
 
@@ -1152,7 +1462,7 @@ original authors after Efabless Corporation has ceased operations.
 
   * New ECO steps using the variables `INSERT_ECO_BUFFERS` and
     `INSERT_ECO_DIODES` respectively to allow creation of buffers and diodes
-    after (and only after global routing,) with an option to run it after
+    after (and only after) global routing, with an option to run it after
     detailed routing so long as detailed routing is run again afterwards.
 
 * `Magic.*`

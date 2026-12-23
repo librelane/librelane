@@ -52,13 +52,13 @@ class ABCScriptCreator:
         self.area_mfs3 = ""
         self.delay_mfs3 = ""
         if config["SYNTH_ABC_USE_MFS3"]:
-            self.area_mfs3 = "mfs3 -aemvz -I 4 -O 2"
-            self.delay_mfs3 = "mfs3 -emvz -I 4 -O 2"
+            self.area_mfs3 = "mfsmap -aemvz -I 4 -O 2"
+            self.delay_mfs3 = "mfsmap -emvz -I 4 -O 2"
 
         self.map_old_area = "map -p -a -B 0.2 -A 0.9 -M 0"
         self.map_old_dly = "map -p -B 0.2 -A 0.9 -M 0"
-        self.retime_area = "retime -M 5"
-        self.retime_dly = "retime -M 6"
+        self.retime_area = f"retime -D {self.D} -M 5"
+        self.retime_dly = f"retime -D {self.D} -M 6"
         self.map_new_area = "amap -m -Q 0.1 -F 20 -A 20 -C 5000"
 
         if config["SYNTH_ABC_AREA_USE_NF"]:
@@ -73,14 +73,14 @@ class ABCScriptCreator:
             max_tr_arg = ""
             if self.max_transition != 0:
                 max_tr_arg = f" -S {self.max_transition}"
-            self.fine_tune = f"buffer -N {self.max_fanout}{max_tr_arg};upsize;dnsize"
+            self.fine_tune = f"buffer -N {self.max_fanout}{max_tr_arg};upsize -D {self.D};dnsize -D {self.D}"
         elif config["SYNTH_SIZING"]:
-            self.fine_tune = "upsize;dnsize"
+            self.fine_tune = f"upsize -D {self.D};dnsize -D {self.D}"
 
     def generate_abc_script(self, step_dir, strategy):
         strategy_clean = re.sub(r"\s+", "_", strategy)
         abc_script_path = os.path.join(step_dir, f"{strategy_clean}.abc")
-        f = open(abc_script_path, "w")
+        f = open(abc_script_path, "w")  # noqa: SIM115
 
         if strategy == "AREA 3":
             # ORFS Area Script
@@ -117,7 +117,8 @@ class ABCScriptCreator:
             print("dnsize -c", file=f)
         else:
             print("fx", file=f)
-            print("mfs", file=f)
+            if self.config["SYNTH_ABC_USE_MFS"]:
+                print("mfs", file=f)
             print("strash", file=f)
             print(self.rf, file=f)
 
@@ -160,7 +161,7 @@ class ABCScriptCreator:
             else:
                 print(self.delay_mfs3, file=f)
 
-            print("retime", file=f)
+            print(f"retime -D {self.D}", file=f)
 
             # & space
             print("&get -n", file=f)
