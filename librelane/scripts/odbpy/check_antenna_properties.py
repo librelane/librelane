@@ -96,17 +96,24 @@ def get_top_level_cell(input_lefs, design_lef, cell_name):
 
 
 @click.option(
-    "-c", "--cell-name", required=True, multiple=True, help="Names of cells to check"
+    "-c",
+    "--cell-name",
+    "cell_names",
+    required=True,
+    multiple=True,
+    help="Names of cells to check",
 )
 @click.option("--design-lef", help="Top level design LEF view")
 @click.option("-r", "--report-file", help="YAML report file")
 @click.command()
 @click_odb
-def check_antenna_properties(reader, cell_name, report_file, input_lefs, design_lef):
+def check_antenna_properties(reader, cell_names, report_file, input_lefs, design_lef):
     cells = []
     if design_lef:
-        cells.append(get_top_level_cell(input_lefs, design_lef, cell_name))
-    cells += list(filter(lambda cell: cell.getName() in cell_name, reader.cells))
+        cells.append(get_top_level_cell(input_lefs, design_lef, cell_names))
+    for name, cell in reader.cells.items():
+        if name in cell_names:
+            cells.append(cell)
     report = check_cells(cells)
 
     with open(report_file, "w") as f:

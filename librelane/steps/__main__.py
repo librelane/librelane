@@ -13,6 +13,7 @@
 # limitations under the License.
 import datetime
 import os
+import pathlib
 import shlex
 import shutil
 import subprocess
@@ -491,6 +492,8 @@ def create_test(ctx, step_dir, step_dir_arg, output):
     state_in = os.path.join(step_dir, "state_in.json")
     if output is None:
         output = os.path.join(step_dir, "test")
+
+    pathlib.Path(output).mkdir(parents=True, exist_ok=True)
 
     step = load_step_from_inputs(ctx, None, config, state_in)
     step.create_reproducible(output, include_pdk=False, flatten=True)

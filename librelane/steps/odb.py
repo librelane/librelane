@@ -1156,3 +1156,58 @@ class InsertECODiodes(OdbpyStep):
             info(f"'INSERT_ECO_DIODES' not set. Skipping '{self.id}'…")
             return {}, {}
         return super().run(state_in, **kwargs)
+
+
+@dataclass
+class ECOReplacement:
+    """
+    :param target_name: The name of the instance to replace.
+    :param replacement_type: The cell type to replace with.
+    """
+
+    target_name: str
+    replacement_type: str
+
+
+@Step.factory.register()
+class ECOCellReplacement(OdbpyStep):
+    """
+    Experimental step to replace certain instances' cell types with others after
+    global or detailed routing. The placement is legalized and global routing is
+    incrementally re-run for affected nets. Useful for manual resize operations
+    or similar.
+
+    The replacement cell type must have an interface identical to that of the
+    target instance (same pins). Otherwise, an error is thrown.
+
+    If run after detailed routing, detailed routing must be re-run as affected
+    nets that are altered are removed and require re-routing.
+    """
+
+    id = "Odb.ECOCellReplacement"
+    name = "ECO Cell Replacements"
+
+    config_vars = (
+        grt_variables
+        + dpl_variables
+        + [
+            Variable(
+                "ECO_CELL_REPLACEMENTS",
+                list[ECOReplacement] | None,
+                "List of cell patterns to perform an ECO replacement on.",
+            )
+        ]
+    )
+
+    def get_script_path(self):
+        return os.path.join(get_script_dir(), "odbpy", "eco_replace.py")
+
+    def get_command(self) -> list[str]:
+        assert self.config_path is not None, "get_command called before start()"
+        return super().get_command() + ["--step-config", self.config_path]
+
+    def run(self, state_in: State, **kwargs):
+        if self.config["ECO_CELL_REPLACEMENTS"] is None:
+            info(f"'REPLACE_CELLS_ECO' not set. Skipping '{self.id}'…")
+            return {}, {}
+        return super().run(state_in, **kwargs)
