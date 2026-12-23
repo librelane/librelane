@@ -25,6 +25,15 @@ Style Notes
 
 -->
 
+# 3.0.20
+
+## Steps
+
+* `KLayout.LVS`
+
+  * Fixed issue where the temporary CDL file was not flushed properly before
+    reading.
+
 # 3.0.19
 
 ## Misc. Enhancements/Bugfixes
