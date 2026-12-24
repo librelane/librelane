@@ -925,16 +925,16 @@ files = [
 
 [[package]]
 name = "lln-openroad"
-version = "26.4.post5"
+version = "26.4.post6"
 description = "Python bindings + binary for OpenROAD"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "extra == \"tools\""
 files = [
-    {file = "lln_openroad-26.4.post5-cp310-abi3-macosx_15_0_arm64.whl", hash = "sha256:be4684b7231b9b93da74c26c513ca1502bf37feb93b56f423024e1d8be6dbb71"},
-    {file = "lln_openroad-26.4.post5-cp310-abi3-manylinux_2_27_aarch64.whl", hash = "sha256:3ed1e6b92c2517cd7c278e42867bbd3fc79a73a4d54df4b1c0d4bc9fac721f95"},
-    {file = "lln_openroad-26.4.post5-cp310-abi3-manylinux_2_27_x86_64.whl", hash = "sha256:bf45f50167d70c16ff9086ff787c2e55b409220e32ac3ef40b74c01b62a4e236"},
+    {file = "lln_openroad-26.4.post6-cp310-abi3-macosx_15_0_arm64.whl", hash = "sha256:de3831c30fb15ad2738cb2569adcd16888761a594c3377816f6cb987bcfd453e"},
+    {file = "lln_openroad-26.4.post6-cp310-abi3-manylinux_2_27_aarch64.whl", hash = "sha256:0716cbce24b4f879e7329ede6fb27ab8704fb3a9be6564f1967f8b2337fd5a8d"},
+    {file = "lln_openroad-26.4.post6-cp310-abi3-manylinux_2_27_x86_64.whl", hash = "sha256:445564bb0fc80a1de43842fceb57990721c756289d85e2d89a0b19c8f19a05e9"},
 ]
 
 [[package]]
@@ -2708,4 +2708,4 @@ tools = ["klayout", "lln-magic-vlsi", "lln-netgen", "lln-openroad", "pyosys"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10"
-content-hash = "83ba6406b39b989d9fc82642edf09f389d2165a325ea68c70fc5b0d39e79203a"
+content-hash = "5918907fc17973dd234d2c247660d3c1c4f513d5cfeff91181870712b7ad017d"

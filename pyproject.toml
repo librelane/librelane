@@ -1,6 +1,6 @@
 [project]
 name = "librelane"
-version = "3.1.0"
+version = "3.1.1"
 description = "An infrastructure for implementing chip design flows"
 maintainers = [
     {name = "Mohamed Gaber", email = "donn@fossi-foundation.org"},
@@ -30,7 +30,7 @@ dependencies = [
 tools = [
   "pyosys==0.72.*",
   "klayout>=0.30.12,<0.32.0",
-  "lln-openroad==26.4.*",
+  "lln-openroad==26.4.post6",
   "lln-magic-vlsi==8.3.706",
   "lln-netgen==1.5.336"
 ]

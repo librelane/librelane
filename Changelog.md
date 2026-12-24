@@ -25,6 +25,25 @@ Style Notes
 
 -->
 
+# 3.1.1
+
+## Steps
+
+* `OpenROAD.AntennaRepairPostDRT`, `OpenROAD.DetailedRouting`
+
+  * Fixed a regression as a result of the application of non-default routing
+    rules being preserved in the OpenROAD database - internal function applying
+    NDRs now idempotent.
+
+## Tool Updates
+
+* Updated OpenROAD to v26.4.post6 which contains a backport a critical NDR
+  routing fix.
+
+## Testing
+
+* Add a simple design with non-default routing rules to the CI.
+
 # 3.1.0
 
 ## Steps
