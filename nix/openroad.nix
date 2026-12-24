@@ -44,9 +44,9 @@
   openroad,
   buildPythonEnvForInterpreter,
   # top
-  version ? "26.4.post5",
+  version ? "26.4.post6",
   rev ? null,
-  sha256 ? "sha256-aYxUhp/PdwHk3GVtxoVNJRKGaTSP1aOZfXtf9xG0bBs=",
+  sha256 ? "sha256-r/JwOr40Li6U2Y8IVIJqlwdp91N0byrBz5vJVDdHDk4=",
   # tests tend to time out and fail, esp on Darwin. imperatively it's easy to
   # re-run them but in Nix it starts the long compile all over again.
   enableTesting ? false,

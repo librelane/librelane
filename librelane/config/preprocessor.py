@@ -254,7 +254,9 @@ def process_string(value: str, symbols: Mapping[str, Any], version: int = 1) -> 
             return None
 
         if not is_string(target):
-            if type(target) in [int, float, Decimal]:
+            if isinstance(target, os.PathLike):
+                target = str(target)
+            elif type(target) in [int, float, Decimal]:
                 raise TypeError(
                     f"Referenced variable {reference_variable} is a number and not a string: use expr::{match[0]} if you want to reference this number."
                 ) from None

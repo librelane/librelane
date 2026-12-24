@@ -36,7 +36,11 @@ proc drt_ndr {} {
     # Create NDRs
     if { [info exists ::env(NON_DEFAULT_RULES)] } {
         dict for {ndr_name values} $::env(NON_DEFAULT_RULES) {
-            puts "Creating NDR for $ndr_name:"
+            if { [$::block findNonDefaultRule $ndr_name] != "NULL" } {
+                puts "\[INFO\] A non-default rule with name '$ndr_name' already exists, skipping…"
+                continue
+            }
+            puts "\[INFO\] Creating NDR for $ndr_name:"
             dict with values {
                 puts "  width: $width"
                 puts "  spacing: $spacing"
