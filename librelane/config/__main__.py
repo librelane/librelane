@@ -86,6 +86,7 @@ def cli():
 def create_config(
     pdk_root,
     pdk,
+    pad,
     scl,
     file_name,
     design_name,
@@ -139,6 +140,7 @@ def create_config(
         pdk=pdk,
         pdk_root=pdk_root,
         scl=scl,
+        pad=pad,
     )
 
     json_dumpp(config_dict, file_name, indent=4)
