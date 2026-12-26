@@ -60,7 +60,7 @@ class Lint(Step):
         Variable(
             "LINTER_INCLUDE_PDK_MODELS",
             bool,
-            "Include Verilog models of the PDK",
+            "Include original standard-cell Verilog models instead of generated blackboxes. Pad-cell models remain blackboxed",
             default=False,
         ),
         Variable(
@@ -122,15 +122,19 @@ class Lint(Step):
         blackboxes = []
 
         model_list: list[str] = []
+        full_pdk_models: list[str] = []
         model_set: set[str] = set()
 
         if cell_verilog_models := self.config["CELL_VERILOG_MODELS"]:
-            blackboxes.append(
-                self.toolbox.create_blackbox_model(
-                    frozenset(cell_verilog_models),
-                    frozenset(["USE_POWER_PINS"]),
+            if self.config["LINTER_INCLUDE_PDK_MODELS"]:
+                full_pdk_models.extend(str(path) for path in cell_verilog_models)
+            else:
+                blackboxes.append(
+                    self.toolbox.create_blackbox_model(
+                        frozenset(cell_verilog_models),
+                        frozenset(["USE_POWER_PINS"]),
+                    )
                 )
-            )
 
         if pad_verilog_models := self.config["PAD_VERILOG_MODELS"]:
             blackboxes.append(
@@ -238,6 +242,7 @@ class Lint(Step):
                 vlt_file,
             ]
             + extra_args
+            + full_pdk_models
             + blackboxes
             + self.config["VERILOG_FILES"],
             env=env,
